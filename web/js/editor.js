@@ -1,0 +1,322 @@
+/* 编辑 dump：表单 → 生成新 dump → 下载 */
+/* ================= 编辑 dump（浏览器内完成） ================= */
+let editBase = null, editBytes = null, editSourceName = "card.dump";
+let lastReadDump = null;
+
+const edMsgEl = () => document.getElementById("editMsg");
+function edMsg(text, cls){ const el = edMsgEl(); el.textContent = text; el.className = cls || "muted"; }
+function edClamp(v, lo, hi, def){
+  const n = Number(v);
+  if(isNaN(n)) return def === undefined ? lo : def;
+  return Math.min(hi, Math.max(lo, Math.round(n)));
+}
+function edBlk(d,s,b){ return d.slice(s*64+b*16, s*64+b*16+16); }
+function edPut(d,s,b,arr){ d.set(arr, s*64+b*16); }
+function edXor(data){ let x=0; for(const b of data) x ^= b; return x; }
+
+/* GBK 编码：用 TextDecoder 反查表生成（只需要 ~2 万次解码，首次略慢） */
+let _gbkMap = null;
+function gbkMap(){
+  if(_gbkMap) return _gbkMap;
+  const dec = new TextDecoder("gbk");
+  const map = new Map();
+  for(let hi=0x81; hi<=0xFE; hi++){
+    for(let lo=0x40; lo<=0xFE; lo++){
+      if(lo === 0x7F) continue;
+      let ch;
+      try{ ch = dec.decode(new Uint8Array([hi,lo])); }catch(e){ continue; }
+      if(ch && ch.length === 1 && ch !== "\uFFFD" && !map.has(ch)) map.set(ch, [hi,lo]);
+    }
+  }
+  _gbkMap = map;
+  return map;
+}
+function gbkEncode(str){
+  const map = gbkMap();
+  const out = [];
+  for(const ch of String(str)){
+    const code = ch.codePointAt(0);
+    if(code < 0x80){ out.push(code); continue; }
+    const pair = map.get(ch);
+    if(!pair) throw new Error("字符无法用 GBK 编码：" + ch);
+    out.push(pair[0], pair[1]);
+  }
+  return out;
+}
+
+function edWater1(d, yuan){
+  const fen = edClamp(Number(yuan) * 100, 0, 65535, 0);
+  const bal = [(fen>>8)&0xFF, fen&0xFF];
+  const crc = crc16ccitt(bal) ^ 0x20F5;
+  const blk = new Uint8Array([0x10,0xAC,0x0C,0xAF, bal[0],bal[1], (crc>>8)&0xFF, crc&0xFF, 0,0,0,0,0,0,0,0]);
+  edPut(d,9,1,blk); edPut(d,9,2,blk);
+  return fen;
+}
+
+function edWater2(d, yuan, count, counter){
+  const fen = edClamp(Number(yuan) * 100, 0, 65535, 0);
+  const b = Array.from(edBlk(d,4,0));
+  b[2] = fen & 0xFF; b[3] = (fen>>8)&0xFF;
+  if(count !== null && count !== undefined) b[4] = edClamp(count, 0, 255, 0);
+  if(counter !== null && counter !== undefined) b[10] = edClamp(counter, 0, 255, 0);
+  if(fen > 0 && b[11] === 0) b[11] = 1;   // 余额 > 0 视为已使用卡
+  b[13] = (b[11] === 1) ? ((b[10] + 1) & 0xFF) : b[10];   // 必须在算 b0 之前
+  b[1] = (b[2] + b[3] + b[4]) & 0xFF;
+  b[5] = (~b[1]) & 0xFF;
+  let x = 0; for(let i=1;i<15;i++) x ^= b[i];
+  b[0] = x;
+  let sum = 0; for(let i=1;i<15;i++) sum += b[i];
+  b[15] = (~sum) & 0xFF;
+  edPut(d,4,0,new Uint8Array(b));
+  edPut(d,4,2,new Uint8Array(b));   // B18 是 B16 的镜像块，必须同步
+  return fen;
+}
+
+function edClearSectors(d, secs){
+  for(const s of secs){
+    if(!(s >= 0 && s <= 15)) throw new Error("扇区号超出 0~15：" + s);
+    for(let b=0;b<3;b++) edPut(d,s,b,new Uint8Array(16));
+  }
+}
+
+function edWalletRecs(d){
+  const out = {};
+  for(const s of [2,3]){
+    const b0 = edBlk(d,s,0), b1 = edBlk(d,s,1);
+    out[s] = { cash: be32(Array.from(b0),0), balance: be32(Array.from(b0),4), seq: be32(Array.from(b0),8),
+               time: [b1[0],b1[1],b1[2],b1[3],b1[4],b1[5]], day: be16(Array.from(b1),9) };
+  }
+  return out;
+}
+
+function edWriteWallet(d, sector, rec){
+  const b0 = Array.from(edBlk(d,sector,0));
+  const b1 = Array.from(edBlk(d,sector,1));
+  const cash = rec.cash >>> 0;
+  b0[0] = (cash >>> 24) & 0xFF;
+  b0[1] = (cash >>> 16) & 0xFF;
+  b0[2] = (cash >>> 8) & 0xFF;
+  b0[3] = cash & 0xFF;
+  const bal = rec.balance >>> 0, seq = rec.seq >>> 0;
+  b0[4]=(bal>>>24)&0xFF; b0[5]=(bal>>>16)&0xFF; b0[6]=(bal>>>8)&0xFF; b0[7]=bal&0xFF;
+  b0[8]=(seq>>>24)&0xFF; b0[9]=(seq>>>16)&0xFF; b0[10]=(seq>>>8)&0xFF; b0[11]=seq&0xFF;
+  for(let i=0;i<6;i++) b1[i] = rec.time[i];
+  b1[9] = (rec.day>>8)&0xFF; b1[10] = rec.day&0xFF;
+  edPut(d,sector,0,new Uint8Array(b0));
+  edPut(d,sector,1,new Uint8Array(b1));
+}
+
+function edTimeBytes(str){
+  const m = String(str).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{1,2}):(\d{1,2})$/);
+  if(!m) throw new Error("时间格式应为 YYYY-MM-DD HH:MM:SS");
+  const y = Number(m[1]) - 2000;
+  if(y < 0 || y > 255) throw new Error("年份超出范围");
+  return [y, +m[2], +m[3], +m[4], +m[5], +m[6]];
+}
+function edDateBytes(str){
+  const m = String(str).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if(!m) throw new Error("日期格式应为 YYYY-MM-DD");
+  return [Number(m[1]) - 2000, +m[2], +m[3]];
+}
+
+function edSetInfo(d, name, cardno, role, dateStr){
+  const b0 = Array.from(edBlk(d,1,0));
+  const b1 = Array.from(edBlk(d,1,1));
+  if(name){
+    const nb = gbkEncode(name);
+    const use = nb.slice(0, 8);   // 超长直接截断到 8 字节
+    for(let i=0;i<8;i++) b0[5+i] = i < use.length ? use[i] : 0x20;
+  }
+  if(cardno !== null && cardno !== undefined){
+    const cn = edClamp(cardno, 0, 0xFFFFFF, 0);
+    b0[1] = (cn>>16)&0xFF; b0[2] = (cn>>8)&0xFF; b0[3] = cn&0xFF;
+  }
+  if(role !== null && role !== undefined){
+    b0[4] = edClamp(role, 0, 255, 0);
+  }
+  if(dateStr){
+    const db = edDateBytes(dateStr);
+    b1[0]=db[0]; b1[1]=db[1]; b1[2]=db[2];
+  }
+  edPut(d,1,0,new Uint8Array(b0));
+  edPut(d,1,1,new Uint8Array(b1));
+}
+
+/* ---- 载入 / 填写表单 ---- */
+function edLoad(bytes, name){
+  if(bytes.length < 1024) throw new Error("需要 1024 字节，当前 " + bytes.length);
+  editBase = new Uint8Array(bytes.slice(0,1024));
+  editBytes = new Uint8Array(editBase);
+  editSourceName = name || "card.dump";
+  document.getElementById("editStatus").textContent = "已载入：" + editSourceName;
+  const baseName = String(editSourceName).replace(/\.(dump|bin|dat)$/i, "");
+  document.getElementById("e_filename").value = baseName + "_edited.dump";
+  document.getElementById("editForm").style.display = "";
+  document.getElementById("editHex").value = "";
+  edFillForm(parseCard(Array.from(editBase)));
+  document.getElementById("btnEditDownload").disabled = true;
+  edMsg("修改下面的字段后点「生成新 dump」");
+  render(document.getElementById("result3"), parseCard(Array.from(editBase)));
+}
+
+function edFillForm(r){
+  const w = r.wallet.current;
+  const older = r.wallet.older;
+  const setV = (id, v) => { document.getElementById(id).value = v; };
+  setV("e_w1", r.w1 ? (r.w1.balance/100).toFixed(2) : "");
+  setV("e_w2", (r.w2.balance/100).toFixed(2));
+  setV("e_w2count", r.w2.b4);
+  setV("e_w2counter", r.w2.b10.toString(16).toUpperCase().padStart(2,"0"));
+  setV("e_clear", "");
+  setV("e_spend", "");
+  setV("e_topup", "");
+  setV("e_bal", (older.balance/10).toFixed(1));
+  setV("e_cash", (older.cash/10).toFixed(1));
+  setV("e_day", (older.dayTotal/10).toFixed(1));
+  setV("e_time", older.time);
+  setV("e_seq", older.seq);
+  setV("e_name", r.info.name || "");
+  setV("e_cardno", r.info.cardno);
+  setV("e_role", "0x" + r.info.role.toString(16).toUpperCase().padStart(2,"0"));
+  setV("e_date", r.info.openDate);
+  document.getElementById("e_sector").value = "older";
+}
+
+/* ---- 应用修改 ---- */
+function edApply(){
+  if(!editBytes){ edMsg("请先载入 dump", "err"); return; }
+  try{
+    const d = new Uint8Array(editBytes);
+    const changes = [];
+
+    const w1v = document.getElementById("e_w1").value.trim();
+    if(w1v !== ""){ edWater1(d, w1v); changes.push("水控1"); }
+
+    const w2v = document.getElementById("e_w2").value.trim();
+    if(w2v !== ""){
+      const cnt = document.getElementById("e_w2count").value.trim();
+      const ctr = document.getElementById("e_w2counter").value.trim();
+      edWater2(d, w2v,
+        cnt === "" ? null : parseInt(cnt,10),
+        ctr === "" ? null : parseInt(ctr,16));
+      changes.push("水控2");
+    }
+
+    const spend = document.getElementById("e_spend").value.trim();
+    const topup = document.getElementById("e_topup").value.trim();
+    if(spend !== "" && topup !== "") throw new Error("消费和充值不能同时填");
+    if(spend !== "" || topup !== ""){
+      const recs = edWalletRecs(d);
+      const newest = recs[2].seq > recs[3].seq ? 2 : 3;
+      const target = newest === 2 ? 3 : 2;
+      const rec = Object.assign({}, recs[newest]);
+      const delta = edClamp(Number(spend !== "" ? spend : topup) * 10, 0, 0xFFFFFFFF, 0);
+      if(spend !== ""){
+        rec.balance = Math.max(0, rec.balance - delta);
+        rec.day = edClamp(rec.day + delta, 0, 0xFFFF, rec.day);
+      }else{
+        rec.balance = edClamp(rec.balance + delta, 0, 0xFFFFFFFF, rec.balance);
+      }
+      rec.seq = Math.max(recs[2].seq, recs[3].seq) + 1;
+      const tv = document.getElementById("e_time").value.trim();
+      rec.time = tv !== "" ? edTimeBytes(tv) : edTimeBytes(new Date().toISOString().slice(0,19).replace("T"," "));
+      edWriteWallet(d, target, rec);
+      changes.push(spend !== "" ? ("消费 " + spend + " 元") : ("充值 " + topup + " 元"));
+    }else{
+      const recs = edWalletRecs(d);
+      const newest = recs[2].seq > recs[3].seq ? 2 : 3;
+      const sel = document.getElementById("e_sector").value;
+      const sector = sel === "older" ? (newest === 2 ? 3 : 2) : (sel === "newest" ? newest : Number(sel));
+      const rec = Object.assign({}, recs[sector]);
+      const bal = document.getElementById("e_bal").value.trim();
+      const cash = document.getElementById("e_cash").value.trim();
+      const day = document.getElementById("e_day").value.trim();
+      const timev = document.getElementById("e_time").value.trim();
+      const seqv = document.getElementById("e_seq").value.trim();
+      if(bal !== "") rec.balance = edClamp(Number(bal) * 10, 0, 0xFFFFFFFF, rec.balance);
+      if(cash !== "") rec.cash = edClamp(Number(cash) * 10, 0, 0xFFFFFFFF, rec.cash);
+      if(day !== "") rec.day = edClamp(Number(day) * 10, 0, 0xFFFF, rec.day);
+      if(timev !== "") rec.time = edTimeBytes(timev);
+      if(seqv !== "") rec.seq = edClamp(seqv, 0, 0xFFFFFFFF, rec.seq);
+      edWriteWallet(d, sector, rec);
+      changes.push("钱包（S" + sector + "）");
+    }
+
+    const name = document.getElementById("e_name").value.trim();
+    const cardno = document.getElementById("e_cardno").value.trim();
+    const role = document.getElementById("e_role").value.trim();
+    const datev = document.getElementById("e_date").value.trim();
+    if(name || cardno || role || datev){
+      edSetInfo(d,
+        name || null,
+        cardno === "" ? null : parseInt(cardno,10),
+        role === "" ? null : Number(role.toLowerCase().startsWith("0x") ? parseInt(role,16) : parseInt(role,10)),
+        datev || null);
+      changes.push("卡面信息");
+    }
+
+    // 清空扇区放在最后，避免被前面的钱包写入覆盖
+    const clear = document.getElementById("e_clear").value.trim();
+    if(clear){
+      const secs = clear.split(/[,，\s]+/).filter(x => x !== "").map(x => parseInt(x,10));
+      if(secs.some(x => isNaN(x))) throw new Error("清空扇区格式：2,3");
+      edClearSectors(d, secs);
+      changes.push("清空扇区 " + secs.join(","));
+    }
+
+    editBytes = d;
+    const r = parseCard(Array.from(d));
+    render(document.getElementById("result3"), r);
+    document.getElementById("btnEditDownload").disabled = false;
+    edMsg("已生成：" + changes.join("、") + "（可下载）", "ok");
+  }catch(e){
+    edMsg("错误：" + e.message, "err");
+  }
+}
+
+/* ---- 事件 ---- */
+document.getElementById("editFile").addEventListener("change", async ev => {
+  const f = ev.target.files[0]; if(!f) return;
+  try{
+    const buf = new Uint8Array(await f.arrayBuffer());
+    edLoad(buf, f.name);
+  }catch(e){ edMsg("载入失败：" + e.message, "err"); }
+  ev.target.value = "";
+});
+
+document.getElementById("btnEditLoadHex").addEventListener("click", () => {
+  try{
+    const bytes = new Uint8Array(fromHex(document.getElementById("editHex").value));
+    edLoad(bytes, "hex.dump");
+  }catch(e){ edMsg("载入失败：" + e.message, "err"); }
+});
+
+document.getElementById("btnEditFromCard").addEventListener("click", () => {
+  if(!lastReadDump){ edMsg("还没有从读卡器读到卡", "err"); return; }
+  edLoad(lastReadDump, "读卡器.dump");
+});
+
+document.getElementById("btnEditApply").addEventListener("click", edApply);
+document.getElementById("btnEditReset").addEventListener("click", () => {
+  if(!editBase){ edMsg("请先载入 dump", "err"); return; }
+  editBytes = new Uint8Array(editBase);
+  edFillForm(parseCard(Array.from(editBase)));
+  render(document.getElementById("result3"), parseCard(Array.from(editBase)));
+  document.getElementById("btnEditDownload").disabled = true;
+  edMsg("已还原到载入状态");
+});
+
+document.getElementById("btnEditDownload").addEventListener("click", () => {
+  if(!editBytes){ edMsg("请先生成", "err"); return; }
+  let fileName = document.getElementById("e_filename").value.trim();
+  if(!fileName) fileName = "out.dump";
+  if(!/\.(dump|bin)$/i.test(fileName)) fileName += ".dump";
+  const blob = new Blob([editBytes], {type:"application/octet-stream"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = fileName;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  edMsg("已下载：" + a.download, "ok");
+});
+
