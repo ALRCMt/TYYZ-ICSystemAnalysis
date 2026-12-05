@@ -59,6 +59,8 @@ UID 字节3: 11 个 bit 只依赖它
 
 ### 2. 多智能体轮（`parallel-search/`，2026-11-08）
 
+以下脚本都在 `parallel-search/` 目录里，表里省略了目录前缀。
+
 | 分组 | 脚本 | 作用 | 结论 |
 |---|---|---|---|
 | 代数 | `alg_affine.py`, `alg_expr.py`, `alg_mod.py`, `alg_des.py` | 仿射、表达式树合成、模运算、补测 DES | 0 命中 |
@@ -66,7 +68,7 @@ UID 字节3: 11 个 bit 只依赖它
 | PRNG | `prng_search.py`, `prng_lcg.py`, `prng_arith.py`, `prng_xorsubset.py`, `prng_diff.py`, `prng_seedbytes.py`, `prng_lib.py` | PRNG、LCG 递推、TEA、哈希、XOR 子集 | 0 命中 |
 | 逆向 | `rev_bin_scan.py`, `rev_strings.py`, `rev_dict_check.py` | 扫 PCR532 二进制的密码学常量、查字典 | 软件无算法/母密钥；密钥不在字典 |
 
-每个方向的详细报告：`parallel-search/findings_alg.md`、`findings_crypto.md`、`findings_prng.md`、`findings_rev.md`。
+每个方向的详细报告：`parallel-search/findings_alg.md`、`parallel-search/findings_crypto.md`、`parallel-search/findings_prng.md`、`parallel-search/findings_rev.md`。
 
 ---
 
@@ -90,7 +92,7 @@ nfc-list 读 UID → 算出同卡已知扇区密钥
 
 ## 拿到更多卡之后
 
-1. 把新卡加进 `data/dataset15.json`（格式：`{"cards":[{"uid":"...","s8a":"..."}]}`）；
+1. 把新卡加进 `S8S9/data/dataset15.json`（格式：`{"cards":[{"uid":"...","s8a":"..."}]}`）；
 2. 重跑 `sparse_candidates.py`，看稀有候选是否收敛；
 3. 卡数到 20 / 22 / 25 / 33 时分别对应 ≤3 / ≤4 / ≤5 / 全线性模型的求解门槛，详见主文档 §5.3。
 

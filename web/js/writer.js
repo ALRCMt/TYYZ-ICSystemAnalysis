@@ -9,6 +9,18 @@
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+  function fixWalletCheck(d, sector){
+    const o = sector * 64;
+    const b0 = d.subarray(o, o + 16);
+    const b1 = d.subarray(o + 16, o + 32);
+    const b2 = d.subarray(o + 32, o + 48);
+    let x = 0;
+    for(const b of b0) x ^= b;
+    for(const b of b1) x ^= b;
+    for(let i = 0; i < 9; i++) x ^= b2[i];
+    d[o + 32 + 9] = x & 0xFF;
+  }
+
   function wmsg(text, cls){
     msgEl.textContent = text || "";
     msgEl.className = "msg" + (cls ? " " + cls : "");
@@ -85,6 +97,8 @@
 
     try{
       const dump = new Uint8Array(editBytes);
+      fixWalletCheck(dump, 2);
+      fixWalletCheck(dump, 3);
       const uid = Array.from(dump.slice(0,4));
       const uidTxt = uid.map(b => b.toString(16).toUpperCase().padStart(2,"0")).join(" ");
       wlog("写入开始 · dump UID " + uidTxt);

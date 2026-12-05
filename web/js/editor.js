@@ -90,6 +90,18 @@ function edWalletRecs(d){
   return out;
 }
 
+function edFixWalletCheck(d, sector){
+  const b0 = edBlk(d, sector, 0);
+  const b1 = edBlk(d, sector, 1);
+  const b2 = Array.from(edBlk(d, sector, 2));
+  let x = 0;
+  for(const b of b0) x ^= b;
+  for(const b of b1) x ^= b;
+  for(let i = 0; i < 9; i++) x ^= b2[i];
+  b2[9] = x & 0xFF;
+  edPut(d, sector, 2, new Uint8Array(b2));
+}
+
 function edWriteWallet(d, sector, rec){
   const b0 = Array.from(edBlk(d,sector,0));
   const b1 = Array.from(edBlk(d,sector,1));
@@ -105,6 +117,7 @@ function edWriteWallet(d, sector, rec){
   b1[9] = (rec.day>>8)&0xFF; b1[10] = rec.day&0xFF;
   edPut(d,sector,0,new Uint8Array(b0));
   edPut(d,sector,1,new Uint8Array(b1));
+  edFixWalletCheck(d, sector);
 }
 
 function edTimeBytes(str){
@@ -285,6 +298,8 @@ function edRebuildPreview(){
   const d = new Uint8Array(editBase);
   edApplyFormFields(d);
   for(const [blk, data] of editOverrides) d.set(data, blk*16);
+  edFixWalletCheck(d, 2);
+  edFixWalletCheck(d, 3);
   return d;
 }
 

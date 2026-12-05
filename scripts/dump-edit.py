@@ -163,6 +163,22 @@ def wallet_records(d):
     return recs
 
 
+def fix_wallet_check(d, sector):
+    """重算 S2/S3 的 B10/B14[9]：XOR(B8 + B9 + B10[0:9])。"""
+    b0 = blk(d, sector, 0)
+    b1 = blk(d, sector, 1)
+    b2 = bytearray(blk(d, sector, 2))
+    x = 0
+    for b in b0:
+        x ^= b
+    for b in b1:
+        x ^= b
+    for b in b2[:9]:
+        x ^= b
+    b2[9] = x & 0xFF
+    put_blk(d, sector, 2, b2)
+
+
 def write_wallet_record(d, sector, rec):
     b0 = bytearray(blk(d, sector, 0))
     b1 = bytearray(blk(d, sector, 1))
@@ -173,6 +189,7 @@ def write_wallet_record(d, sector, rec):
     b1[9:11] = (rec["day"] & 0xFFFF).to_bytes(2, "big")
     put_blk(d, sector, 0, b0)
     put_blk(d, sector, 1, b1)
+    fix_wallet_check(d, sector)
 
 
 def set_wallet(d, balance_yuan=None, cash_yuan=None, day_yuan=None,
@@ -402,6 +419,10 @@ def main():
     except ValueError as e:
         print(f"错误：{e}", file=sys.stderr)
         sys.exit(1)
+
+    # 无论改的是哪个扇区，输出前都把 S2/S3 的 B10/B14 校验补齐
+    fix_wallet_check(data, 2)
+    fix_wallet_check(data, 3)
 
     if changed:
         out = args.input if args.inplace else (args.out or args.input.rsplit(".", 1)[0] + "_edited.dump")
