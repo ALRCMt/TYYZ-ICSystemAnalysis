@@ -6,13 +6,13 @@ const DEMO_DUMP_HEX = "3779F969DE08040005F401F04A6AB4900000000000000000000000000
     const demo = fromHex(DEMO_DUMP_HEX);
     if(demo.length !== 1024) return;
     render(document.getElementById("result"), parseCard(demo));
-    log("已载入示例数据：演示卡（张某某），可直接查看；「编辑 dump」页也已载入");
+    log("示例数据：张某某");
     lastReadDump = new Uint8Array(demo);
     const bfc = document.getElementById("btnEditFromCard");
     if(bfc) bfc.disabled = false;
     if(document.getElementById("editForm")){
       edLoad(new Uint8Array(demo), "演示数据-张三.dump");
-      edMsg("这是默认示例数据（张某某），可直接修改后下载");
+      edMsg("示例数据：张某某");
     }
   }catch(e){
     console.warn("示例数据载入失败", e);

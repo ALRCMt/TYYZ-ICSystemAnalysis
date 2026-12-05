@@ -155,8 +155,9 @@ function edLoad(bytes, name){
   document.getElementById("editHex").value = "";
   edFillForm(parseCard(Array.from(editBase)));
   document.getElementById("btnEditDownload").disabled = true;
-  edMsg("修改下面的字段后点「生成新 dump」");
+  edMsg("修改字段后点「生成新 dump」");
   render(document.getElementById("result3"), parseCard(Array.from(editBase)));
+  renderHexView();
 }
 
 function edFillForm(r){
@@ -183,8 +184,8 @@ function edFillForm(r){
 }
 
 /* ---- 应用修改 ---- */
-function edApply(){
-  if(!editBytes){ edMsg("请先载入 dump", "err"); return; }
+function edApply(silent){
+  if(!editBytes){ if(!silent) edMsg("请先载入 dump", "err"); return; }
   try{
     const d = new Uint8Array(editBytes);
     const changes = [];
@@ -268,9 +269,10 @@ function edApply(){
     const r = parseCard(Array.from(d));
     render(document.getElementById("result3"), r);
     document.getElementById("btnEditDownload").disabled = false;
-    edMsg("已生成：" + changes.join("、") + "（可下载）", "ok");
+    renderHexView();
+    if(!silent) edMsg("已生成：" + changes.join("、") + "（可下载）", "ok");
   }catch(e){
-    edMsg("错误：" + e.message, "err");
+    if(!silent) edMsg("错误：" + e.message, "err");
   }
 }
 
@@ -303,8 +305,25 @@ document.getElementById("btnEditReset").addEventListener("click", () => {
   edFillForm(parseCard(Array.from(editBase)));
   render(document.getElementById("result3"), parseCard(Array.from(editBase)));
   document.getElementById("btnEditDownload").disabled = true;
+  renderHexView();
   edMsg("已还原到载入状态");
 });
+
+/* ---- 表单改动即时同步到 editBytes / 右侧 hex ---- */
+let autoSyncTimer = null;
+function scheduleAutoSync(){
+  if(!editBytes) return;
+  clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(() => { edApply(true); }, 180);
+}
+
+const editFormEl = document.getElementById("editForm");
+if(editFormEl){
+  editFormEl.addEventListener("change", scheduleAutoSync);
+  editFormEl.addEventListener("input", ev => {
+    if(ev.target && ev.target.matches("input,select,textarea")) scheduleAutoSync();
+  });
+}
 
 document.getElementById("btnEditDownload").addEventListener("click", () => {
   if(!editBytes){ edMsg("请先生成", "err"); return; }
@@ -320,3 +339,94 @@ document.getElementById("btnEditDownload").addEventListener("click", () => {
   edMsg("已下载：" + a.download, "ok");
 });
 
+
+/* ================= 十六进制视图（右侧，两列，点击块编辑） ================= */
+const SECTOR_HINTS = ["UID","卡面","钱包 A","钱包 B","水控2","","","","水控1关联","水控1","","","","","",""];
+
+function renderHexView(){
+  const el = document.getElementById("hexView");
+  if(!el) return;
+  if(!editBytes){
+    el.innerHTML = '<div class="hex-empty">载入 dump 后显示</div>';
+    return;
+  }
+  let h = '<div class="hex-grid">';
+  for(let s = 0; s < 16; s++){
+    let rows = "";
+    for(let b = 0; b < 4; b++){
+      const off = s*64 + b*16;
+      const data = editBytes.slice(off, off + 16);
+      const base = editBase ? editBase.slice(off, off + 16) : null;
+      const empty = !Array.from(data).some(v => v !== 0);
+      let changedAny = false;
+      let spans = "";
+      for(let i = 0; i < 16; i++){
+        const changed = !!base && data[i] !== base[i];
+        if(changed) changedAny = true;
+        spans += `<span class="hb${changed ? " chg" : ""}">${data[i].toString(16).toUpperCase().padStart(2,"0")}</span>`;
+        if(i % 4 === 3 && i !== 15) spans += " ";
+      }
+      rows += `<div class="hex-block${empty ? " empty" : ""}${changedAny ? " chg" : ""}" data-block="${s*4+b}"><span class="hex-block-name">B${b}</span><code class="hex-bytes">${spans}</code></div>`;
+    }
+    h += `<div class="hex-sector"><div class="hex-sector-head"><span>Sector ${s}</span><span>${SECTOR_HINTS[s] || ""}</span></div>${rows}</div>`;
+  }
+  h += "</div>";
+  el.innerHTML = h;
+}
+
+/* 同一时间只允许一行处于编辑状态 */
+function beginHexEdit(absBlock, rowEl){
+  if(!editBytes) return;
+  if(document.querySelector("#hexView .hex-input")) return;
+  const data = editBytes.slice(absBlock*16, absBlock*16 + 16);
+  const hex = Array.from(data).map(v => v.toString(16).toUpperCase().padStart(2,"0")).join(" ");
+  const sectorEl = rowEl.closest(".hex-sector");
+  if(sectorEl) sectorEl.classList.add("editing");
+  rowEl.classList.add("editing");
+  rowEl.innerHTML = `<span class="hex-block-name">B${absBlock % 4}</span>
+    <input class="hex-input" maxlength="48" value="${hex}" spellcheck="false" autocomplete="off">
+    <button class="hex-save">保存</button>
+    <button class="hex-cancel ghost">取消</button>`;
+  const input = rowEl.querySelector(".hex-input");
+  input.focus();
+  input.select();
+  rowEl.querySelector(".hex-save").addEventListener("click", ev => {
+    ev.stopPropagation();
+    commitHexEdit(absBlock, input.value);
+  });
+  rowEl.querySelector(".hex-cancel").addEventListener("click", ev => {
+    ev.stopPropagation();
+    renderHexView();
+  });
+  input.addEventListener("keydown", ev => {
+    if(ev.key === "Enter") commitHexEdit(absBlock, input.value);
+    if(ev.key === "Escape") renderHexView();
+  });
+  input.addEventListener("click", ev => ev.stopPropagation());
+}
+
+function commitHexEdit(absBlock, str){
+  if(!editBytes) return;
+  const hex = String(str).replace(/[^0-9a-fA-F]/g, "");
+  if(hex.length !== 32){
+    edMsg("需要 32 位 hex", "err");
+    return;
+  }
+  editBytes.set(fromHex(hex), absBlock*16);
+  const r = parseCard(Array.from(editBytes));
+  edFillForm(r);
+  render(document.getElementById("result3"), r);
+  document.getElementById("btnEditDownload").disabled = false;
+  renderHexView();
+  edMsg("已修改 B" + absBlock, "ok");
+}
+
+(function bindHexView(){
+  const view = document.getElementById("hexView");
+  if(!view) return;
+  view.addEventListener("click", ev => {
+    const row = ev.target.closest(".hex-block");
+    if(!row || row.querySelector(".hex-input")) return;
+    beginHexEdit(Number(row.dataset.block), row);
+  });
+})();

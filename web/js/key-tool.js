@@ -45,9 +45,11 @@
     const s9b = xor6(s9a, T2);
     last = { s8a, s8b, s9a, s9b };
 
-    const row = (name, arr) =>
-      `<div class="kv"><span>${name}</span><span class="mono">${toHex(arr)}</span></div>`;
-    resEl.innerHTML = row("S8 KeyA", s8a) + row("S8 KeyB", s8b) + row("S9 KeyA", s9a) + row("S9 KeyB", s9b);
+    const row = (name, arr) => {
+      const hex = toHexStr(arr);
+      return `<div class="key-row"><span class="key-name">${name}</span><code class="key-val">${hex}</code><button class="copy-btn" data-copy="${hex}">复制</button></div>`;
+    };
+    resEl.innerHTML = '<div class="key-list">' + row("S8 KeyA", s8a) + row("S8 KeyB", s8b) + row("S9 KeyA", s9a) + row("S9 KeyB", s9b) + '</div>';
     msg("已转换：S9A = S8A ^ T1，KeyB = KeyA ^ T2", "ok");
   }
 

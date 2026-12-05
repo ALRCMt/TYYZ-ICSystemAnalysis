@@ -5,8 +5,11 @@ let port = null, pn = null, busy = false, stopFlag = false, BUSY = false;
 
 function setConnState(text, cls){
   const el = document.getElementById("connState");
-  el.textContent = text;
-  el.className = cls || "muted";
+  if(el) el.textContent = text;
+  const dot = document.getElementById("connDot");
+  if(dot){
+    dot.className = "dot" + (cls === "ok" ? " dot-ok" : cls === "err" ? " dot-err" : "");
+  }
 }
 
 async function forceReleaseAll(){
