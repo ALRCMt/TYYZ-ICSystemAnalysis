@@ -8,6 +8,7 @@ const DEMO_DUMP_HEX = "3779F969DE08040005F401F04A6AB4900000000000000000000000000
     render(document.getElementById("result"), parseCard(demo));
     log("示例数据：张某某");
     lastReadDump = new Uint8Array(demo);
+    if(typeof renderReaderHex === "function") renderReaderHex();
     const bfc = document.getElementById("btnEditFromCard");
     if(bfc) bfc.disabled = false;
     if(document.getElementById("editForm")){

@@ -1,10 +1,11 @@
 /* 编辑 dump：表单 → 生成新 dump → 下载 */
 /* ================= 编辑 dump（浏览器内完成） ================= */
-let editBase = null, editBytes = null, editSourceName = "card.dump";
+let editBase = null, editBytes = null, editOriginal = null, editSourceName = "card.dump";
+let editOverrides = new Map();   // 十六进制块修改：block -> Uint8Array(16)
 let lastReadDump = null;
 
 const edMsgEl = () => document.getElementById("editMsg");
-function edMsg(text, cls){ const el = edMsgEl(); el.textContent = text; el.className = cls || "muted"; }
+function edMsg(text, cls){ const el = edMsgEl(); el.textContent = text; el.className = "msg" + (cls ? " " + cls : ""); }
 function edClamp(v, lo, hi, def){
   const n = Number(v);
   if(isNaN(n)) return def === undefined ? lo : def;
@@ -142,11 +143,61 @@ function edSetInfo(d, name, cardno, role, dateStr){
   edPut(d,1,1,new Uint8Array(b1));
 }
 
+/* ---- 补全尾块：把已知密钥写进 dump 的 Trailer ---- */
+function edFillTrailerKeys(bytes, k8, k9){
+  const d = bytes;
+  const uid = Array.from(d.slice(0,4));
+  const k123 = deriveS123(uid);
+  const k4 = deriveS4A(uid);
+  const kFF = [0xFF,0xFF,0xFF,0xFF,0xFF,0xFF];
+
+  const specs = [
+    { s: 0, keyA: kFF, keyB: kFF, def: [0xFF,0x07,0x80,0x69] },
+    { s: 1, keyA: k123, keyB: k123, def: [0xFF,0x07,0x80,0x69] },
+    { s: 2, keyA: k123, keyB: k123, def: [0xFF,0x07,0x80,0x69] },
+    { s: 3, keyA: k123, keyB: k123, def: [0xFF,0x07,0x80,0x69] },
+    { s: 4, keyA: k4, keyB: S4B, def: [0x7F,0x07,0x88,0x69] },
+  ];
+  if(k8) specs.push({ s: 8, keyA: k8, keyB: xor6(k8, T2), def: [0x78,0x77,0x88,0xBB] });
+  if(k9) specs.push({ s: 9, keyA: k9, keyB: xor6(k9, T2), def: [0x78,0x77,0x88,0xBB] });
+  // 空闲扇区：KeyA=KeyB=FF，默认尾块 FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF
+  for(const s of [5,6,7,10,11,12,13,14,15]){
+    specs.push({ s, keyA: kFF, keyB: kFF, def: [0xFF,0x07,0x80,0x69] });
+  }
+
+  let filled = 0;
+  for(const sp of specs){
+    if(!sp.keyA || !sp.keyB) continue;
+    const off = sp.s*64 + 48;
+    const cur = Array.from(d.slice(off, off + 6));
+    if(!cur.every(v => v === 0)) continue;           // 已有密钥，不动
+    let acc = Array.from(d.slice(off + 6, off + 9));
+    if(acc.every(v => v === 0)) acc = sp.def.slice(0, 3);
+    const gpb = d[off + 9] || sp.def[3];
+    d.set([...sp.keyA, ...acc, gpb, ...sp.keyB], off);
+    filled++;
+  }
+  return filled;
+}
+
 /* ---- 载入 / 填写表单 ---- */
 function edLoad(bytes, name){
   if(bytes.length < 1024) throw new Error("需要 1024 字节，当前 " + bytes.length);
-  editBase = new Uint8Array(bytes.slice(0,1024));
+  const k8in = document.getElementById("k8").value.replace(/[^0-9a-fA-F]/g, "");
+  const k9in = document.getElementById("k9").value.replace(/[^0-9a-fA-F]/g, "");
+  let k8 = k8in.length === 12 ? fromHex(k8in) : null;
+  let k9 = k9in.length === 12 ? fromHex(k9in) : null;
+  if(!k8 && k9) k8 = xor6(k9, T1);
+  if(!k9 && k8) k9 = xor6(k8, T1);
+
+  editOriginal = new Uint8Array(bytes.slice(0,1024));
+  const filledTrailers = edFillTrailerKeys(editOriginal, k8, k9);
+  editBase = new Uint8Array(editOriginal);
+  editOverrides.clear();
   editBytes = new Uint8Array(editBase);
+  if(filledTrailers > 0 && (k8 || k9)){
+    setTimeout(()=> edMsg("已用读卡页的 S8/S9 密钥补全 " + filledTrailers + " 个尾块"), 0);
+  }
   editSourceName = name || "card.dump";
   document.getElementById("editStatus").textContent = "已载入：" + editSourceName;
   const baseName = String(editSourceName).replace(/\.(dump|bin|dat)$/i, "");
@@ -155,8 +206,8 @@ function edLoad(bytes, name){
   document.getElementById("editHex").value = "";
   edFillForm(parseCard(Array.from(editBase)));
   document.getElementById("btnEditDownload").disabled = true;
-  edMsg("修改字段后点「生成新 dump」");
-  render(document.getElementById("result3"), parseCard(Array.from(editBase)));
+  edMsg("");
+  render(document.getElementById("result3"), parseCard(Array.from(editBase)), {compact:true});
   renderHexView();
 }
 
@@ -184,93 +235,121 @@ function edFillForm(r){
 }
 
 /* ---- 应用修改 ---- */
+
+/* 把表单里的“绝对字段”写进 d（水控、钱包记录、卡面）；不包含消费/充值/清空 */
+function edApplyFormFields(d){
+  const w1v = document.getElementById("e_w1").value.trim();
+  if(w1v !== "") edWater1(d, w1v);
+
+  const w2v = document.getElementById("e_w2").value.trim();
+  if(w2v !== ""){
+    const cnt = document.getElementById("e_w2count").value.trim();
+    const ctr = document.getElementById("e_w2counter").value.trim();
+    edWater2(d, w2v,
+      cnt === "" ? null : parseInt(cnt,10),
+      ctr === "" ? null : parseInt(ctr,16));
+  }
+
+  const recs = edWalletRecs(d);
+  const newest = recs[2].seq > recs[3].seq ? 2 : 3;
+  const sel = document.getElementById("e_sector").value;
+  const sector = sel === "older" ? (newest === 2 ? 3 : 2) : (sel === "newest" ? newest : Number(sel));
+  const rec = Object.assign({}, recs[sector]);
+  const bal = document.getElementById("e_bal").value.trim();
+  const cash = document.getElementById("e_cash").value.trim();
+  const day = document.getElementById("e_day").value.trim();
+  const timev = document.getElementById("e_time").value.trim();
+  const seqv = document.getElementById("e_seq").value.trim();
+  if(bal !== "") rec.balance = edClamp(Number(bal) * 10, 0, 0xFFFFFFFF, rec.balance);
+  if(cash !== "") rec.cash = edClamp(Number(cash) * 10, 0, 0xFFFFFFFF, rec.cash);
+  if(day !== "") rec.day = edClamp(Number(day) * 10, 0, 0xFFFF, rec.day);
+  if(timev !== "") rec.time = edTimeBytes(timev);
+  if(seqv !== "") rec.seq = edClamp(seqv, 0, 0xFFFFFFFF, rec.seq);
+  edWriteWallet(d, sector, rec);
+
+  const name = document.getElementById("e_name").value.trim();
+  const cardno = document.getElementById("e_cardno").value.trim();
+  const role = document.getElementById("e_role").value.trim();
+  const datev = document.getElementById("e_date").value.trim();
+  if(name || cardno || role || datev){
+    edSetInfo(d,
+      name || null,
+      cardno === "" ? null : parseInt(cardno,10),
+      role === "" ? null : Number(role.toLowerCase().startsWith("0x") ? parseInt(role,16) : parseInt(role,10)),
+      datev || null);
+  }
+}
+
+/* 基于初始 dump 重建预览：初始数据 → 表单字段 → 十六进制块覆盖 */
+function edRebuildPreview(){
+  const d = new Uint8Array(editBase);
+  edApplyFormFields(d);
+  for(const [blk, data] of editOverrides) d.set(data, blk*16);
+  return d;
+}
+
+/* 一次性动作：模拟消费/充值、清空扇区（只在点“保存修改”时执行） */
+function edApplyActions(d){
+  const changes = [];
+  const spend = document.getElementById("e_spend").value.trim();
+  const topup = document.getElementById("e_topup").value.trim();
+  if(spend !== "" && topup !== "") throw new Error("消费和充值不能同时填");
+  if(spend !== "" || topup !== ""){
+    const recs = edWalletRecs(d);
+    const newest = recs[2].seq > recs[3].seq ? 2 : 3;
+    const target = newest === 2 ? 3 : 2;
+    const rec = Object.assign({}, recs[newest]);
+    const delta = edClamp(Number(spend !== "" ? spend : topup) * 10, 0, 0xFFFFFFFF, 0);
+    if(spend !== ""){
+      rec.balance = Math.max(0, rec.balance - delta);
+      rec.day = edClamp(rec.day + delta, 0, 0xFFFF, rec.day);
+    }else{
+      rec.balance = edClamp(rec.balance + delta, 0, 0xFFFFFFFF, rec.balance);
+    }
+    rec.seq = Math.max(recs[2].seq, recs[3].seq) + 1;
+    const tv = document.getElementById("e_time").value.trim();
+    rec.time = tv !== "" ? edTimeBytes(tv) : edTimeBytes(new Date().toISOString().slice(0,19).replace("T"," "));
+    edWriteWallet(d, target, rec);
+    changes.push(spend !== "" ? ("消费 " + spend + " 元") : ("充值 " + topup + " 元"));
+  }
+
+  const clear = document.getElementById("e_clear").value.trim();
+  if(clear){
+    const secs = clear.split(/[,，\s]+/).filter(x => x !== "").map(x => parseInt(x,10));
+    if(secs.some(x => isNaN(x))) throw new Error("清空扇区格式：2,3");
+    edClearSectors(d, secs);
+    changes.push("清空扇区 " + secs.join(","));
+  }
+  return changes;
+}
+
 function edApply(silent){
   if(!editBytes){ if(!silent) edMsg("请先载入 dump", "err"); return; }
   try{
-    const d = new Uint8Array(editBytes);
-    const changes = [];
+    let d = edRebuildPreview();
 
-    const w1v = document.getElementById("e_w1").value.trim();
-    if(w1v !== ""){ edWater1(d, w1v); changes.push("水控1"); }
+    // 一次性动作也参与预览；因为每次都从初始 dump 重建，所以不会叠加
+    let changes = [];
+    try{ changes = edApplyActions(d); }catch(err){ if(!silent) throw err; }
 
-    const w2v = document.getElementById("e_w2").value.trim();
-    if(w2v !== ""){
-      const cnt = document.getElementById("e_w2count").value.trim();
-      const ctr = document.getElementById("e_w2counter").value.trim();
-      edWater2(d, w2v,
-        cnt === "" ? null : parseInt(cnt,10),
-        ctr === "" ? null : parseInt(ctr,16));
-      changes.push("水控2");
+    if(silent){
+      // 实时同步：只更新预览，不允许下载
+      editBytes = d;
+      render(document.getElementById("result3"), parseCard(Array.from(d)), {compact:true});
+      renderHexView();
+      document.getElementById("btnEditDownload").disabled = true;
+      return;
     }
 
-    const spend = document.getElementById("e_spend").value.trim();
-    const topup = document.getElementById("e_topup").value.trim();
-    if(spend !== "" && topup !== "") throw new Error("消费和充值不能同时填");
-    if(spend !== "" || topup !== ""){
-      const recs = edWalletRecs(d);
-      const newest = recs[2].seq > recs[3].seq ? 2 : 3;
-      const target = newest === 2 ? 3 : 2;
-      const rec = Object.assign({}, recs[newest]);
-      const delta = edClamp(Number(spend !== "" ? spend : topup) * 10, 0, 0xFFFFFFFF, 0);
-      if(spend !== ""){
-        rec.balance = Math.max(0, rec.balance - delta);
-        rec.day = edClamp(rec.day + delta, 0, 0xFFFF, rec.day);
-      }else{
-        rec.balance = edClamp(rec.balance + delta, 0, 0xFFFFFFFF, rec.balance);
-      }
-      rec.seq = Math.max(recs[2].seq, recs[3].seq) + 1;
-      const tv = document.getElementById("e_time").value.trim();
-      rec.time = tv !== "" ? edTimeBytes(tv) : edTimeBytes(new Date().toISOString().slice(0,19).replace("T"," "));
-      edWriteWallet(d, target, rec);
-      changes.push(spend !== "" ? ("消费 " + spend + " 元") : ("充值 " + topup + " 元"));
-    }else{
-      const recs = edWalletRecs(d);
-      const newest = recs[2].seq > recs[3].seq ? 2 : 3;
-      const sel = document.getElementById("e_sector").value;
-      const sector = sel === "older" ? (newest === 2 ? 3 : 2) : (sel === "newest" ? newest : Number(sel));
-      const rec = Object.assign({}, recs[sector]);
-      const bal = document.getElementById("e_bal").value.trim();
-      const cash = document.getElementById("e_cash").value.trim();
-      const day = document.getElementById("e_day").value.trim();
-      const timev = document.getElementById("e_time").value.trim();
-      const seqv = document.getElementById("e_seq").value.trim();
-      if(bal !== "") rec.balance = edClamp(Number(bal) * 10, 0, 0xFFFFFFFF, rec.balance);
-      if(cash !== "") rec.cash = edClamp(Number(cash) * 10, 0, 0xFFFFFFFF, rec.cash);
-      if(day !== "") rec.day = edClamp(Number(day) * 10, 0, 0xFFFF, rec.day);
-      if(timev !== "") rec.time = edTimeBytes(timev);
-      if(seqv !== "") rec.seq = edClamp(seqv, 0, 0xFFFFFFFF, rec.seq);
-      edWriteWallet(d, sector, rec);
-      changes.push("钱包（S" + sector + "）");
-    }
-
-    const name = document.getElementById("e_name").value.trim();
-    const cardno = document.getElementById("e_cardno").value.trim();
-    const role = document.getElementById("e_role").value.trim();
-    const datev = document.getElementById("e_date").value.trim();
-    if(name || cardno || role || datev){
-      edSetInfo(d,
-        name || null,
-        cardno === "" ? null : parseInt(cardno,10),
-        role === "" ? null : Number(role.toLowerCase().startsWith("0x") ? parseInt(role,16) : parseInt(role,10)),
-        datev || null);
-      changes.push("卡面信息");
-    }
-
-    // 清空扇区放在最后，避免被前面的钱包写入覆盖
-    const clear = document.getElementById("e_clear").value.trim();
-    if(clear){
-      const secs = clear.split(/[,，\s]+/).filter(x => x !== "").map(x => parseInt(x,10));
-      if(secs.some(x => isNaN(x))) throw new Error("清空扇区格式：2,3");
-      edClearSectors(d, secs);
-      changes.push("清空扇区 " + secs.join(","));
-    }
-
+    // 保存：把当前预览结果固定下来
     editBytes = d;
-    const r = parseCard(Array.from(d));
-    render(document.getElementById("result3"), r);
-    document.getElementById("btnEditDownload").disabled = false;
+    editBase = new Uint8Array(d);        // 保存后的状态成为新基线
+    editOverrides.clear();
+    render(document.getElementById("result3"), parseCard(Array.from(d)), {compact:true});
     renderHexView();
-    if(!silent) edMsg("已生成：" + changes.join("、") + "（可下载）", "ok");
+    edFillForm(parseCard(Array.from(d))); // 会清空消费/充值/清空扇区输入
+    document.getElementById("btnEditDownload").disabled = false;
+    edMsg(changes.length ? ("已保存：" + changes.join("、") + "，可以下载") : "已保存修改，可以下载", "ok");
   }catch(e){
     if(!silent) edMsg("错误：" + e.message, "err");
   }
@@ -298,12 +377,14 @@ document.getElementById("btnEditFromCard").addEventListener("click", () => {
   edLoad(lastReadDump, "读卡器.dump");
 });
 
-document.getElementById("btnEditApply").addEventListener("click", edApply);
+document.getElementById("btnEditApply").addEventListener("click", () => edApply());
 document.getElementById("btnEditReset").addEventListener("click", () => {
   if(!editBase){ edMsg("请先载入 dump", "err"); return; }
+  editBase = new Uint8Array(editOriginal);
+  editOverrides.clear();
   editBytes = new Uint8Array(editBase);
   edFillForm(parseCard(Array.from(editBase)));
-  render(document.getElementById("result3"), parseCard(Array.from(editBase)));
+  render(document.getElementById("result3"), parseCard(Array.from(editBase)), {compact:true});
   document.getElementById("btnEditDownload").disabled = true;
   renderHexView();
   edMsg("已还原到载入状态");
@@ -324,6 +405,28 @@ if(editFormEl){
     if(ev.target && ev.target.matches("input,select,textarea")) scheduleAutoSync();
   });
 }
+
+function edTimeStr(t){
+  const p = n => String(n).padStart(2,"0");
+  return `20${p(t[0])}-${p(t[1])}-${p(t[2])} ${p(t[3])}:${p(t[4])}:${p(t[5])}`;
+}
+
+document.getElementById("e_sector").addEventListener("change", () => {
+  if(!editBase) return;
+  const d = new Uint8Array(editBase);
+  for(const [blk, data] of editOverrides) d.set(data, blk*16);
+  const recs = edWalletRecs(d);
+  const newest = recs[2].seq > recs[3].seq ? 2 : 3;
+  const v = document.getElementById("e_sector").value;
+  const sector = v === "older" ? (newest === 2 ? 3 : 2) : v === "newest" ? newest : Number(v);
+  const rec = recs[sector];
+  document.getElementById("e_bal").value = (rec.balance/10).toFixed(1);
+  document.getElementById("e_cash").value = (rec.cash/10).toFixed(1);
+  document.getElementById("e_day").value = (rec.day/10).toFixed(1);
+  document.getElementById("e_time").value = edTimeStr(rec.time);
+  document.getElementById("e_seq").value = rec.seq;
+  scheduleAutoSync();
+});
 
 document.getElementById("btnEditDownload").addEventListener("click", () => {
   if(!editBytes){ edMsg("请先生成", "err"); return; }
@@ -356,7 +459,7 @@ function renderHexView(){
     for(let b = 0; b < 4; b++){
       const off = s*64 + b*16;
       const data = editBytes.slice(off, off + 16);
-      const base = editBase ? editBase.slice(off, off + 16) : null;
+      const base = editOriginal ? editOriginal.slice(off, off + 16) : null;
       const empty = !Array.from(data).some(v => v !== 0);
       let changedAny = false;
       let spans = "";
@@ -412,13 +515,15 @@ function commitHexEdit(absBlock, str){
     edMsg("需要 32 位 hex", "err");
     return;
   }
-  editBytes.set(fromHex(hex), absBlock*16);
-  const r = parseCard(Array.from(editBytes));
+  editOverrides.set(absBlock, new Uint8Array(fromHex(hex)));
+  const d = edRebuildPreview();
+  editBytes = d;
+  const r = parseCard(Array.from(d));
   edFillForm(r);
-  render(document.getElementById("result3"), r);
-  document.getElementById("btnEditDownload").disabled = false;
+  render(document.getElementById("result3"), r, {compact:true});
+  document.getElementById("btnEditDownload").disabled = true;
   renderHexView();
-  edMsg("已修改 B" + absBlock, "ok");
+  edMsg("已修改 B" + absBlock + "（未保存）", "warn");
 }
 
 (function bindHexView(){

@@ -135,3 +135,15 @@ async function readBlock(p, tg, block){
   return r.data.slice(0,16);
 }
 
+async function authKeyB(p, tg, block, key, uid){
+  const r = await exchange(p, tg, [0x61, block, ...key, ...uid]);
+  return r.status === 0x00;
+}
+
+async function writeBlockEx(p, tg, block, data){
+  const r = await exchange(p, tg, [0xA0, block, ...data]);
+  return { ok: r.status === 0x00, status: r.status };
+}
+async function writeBlock(p, tg, block, data){
+  return (await writeBlockEx(p, tg, block, data)).ok;
+}

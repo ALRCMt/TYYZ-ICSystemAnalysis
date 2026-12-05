@@ -10,7 +10,13 @@
 
 <header class="topbar">
   <div class="topbar-inner">
-    <div class="brand">TYYZ 校园卡工具</div>
+    <div class="brand">
+      <div class="brand-title">TYYZ 校园卡工具</div>
+      <div class="brand-sub">
+        PN532 / Web Serial · 校园卡数据读取与 dump 编辑 开发者 ALRCMt ·
+        <a href="https://github.com/ALRCMt/TYYZ-ICSystemAnalysis" target="_blank" rel="noopener">github.com/ALRCMt/TYYZ-ICSystemAnalysis</a>
+      </div>
+    </div>
     <div class="conn-state"><span class="dot" id="connDot"></span><span id="connState">未连接</span></div>
   </div>
 </header>
@@ -19,11 +25,13 @@
 
   <nav class="tabs">
     <div class="tab active" data-tab="reader">读卡 / 解析</div>
-    <div class="tab" data-tab="edit">编辑 dump</div>
+    <div class="tab" data-tab="edit">写卡 / 编辑 dump</div>
   </nav>
 
   <!-- ==================== 读卡 / 解析 ==================== -->
   <div id="tab-reader">
+
+    <div id="log" class="log"></div>
 
     <section class="panel">
       <div class="panel-head"><h2>设备连接</h2></div>
@@ -31,6 +39,7 @@
         <button id="btnConnect">连接读卡器</button>
         <button id="btnRead" disabled>读取卡片</button>
         <button id="btnStop" class="ghost" disabled>停止寻卡</button>
+        <button id="btnDownloadDump" class="ghost" title="下载最近读取或解析的 dump">下载 dump</button>
         <button id="btnDisconnect" class="ghost">断开</button>
         <button id="btnReset" class="ghost" title="强制释放浏览器里所有已授权的串口">重置串口</button>
         <button id="btnDiag" class="ghost">串口诊断</button>
@@ -46,62 +55,59 @@
           </select>
         </label>
         <label class="check"><input type="checkbox" id="autoBaud" checked> 自动尝试</label>
+        <label class="check"><input type="checkbox" id="autoConnect" checked> 打开页面自动连接</label>
       </div>
     </section>
 
-    <section class="panel">
-      <div class="panel-head"><h2>水控1 密钥</h2></div>
-      <div class="key-inputs">
-        <label class="field">
-          <span>S8 KeyA</span>
-          <input id="k8" placeholder="B4F230555FB9" maxlength="12">
-        </label>
-        <label class="field">
-          <span>S9 KeyA</span>
-          <input id="k9" placeholder="B4F310555FBD" maxlength="12">
-        </label>
-      </div>
-
-      <div class="divider"></div>
-
-      <div class="subhead">S8/S9 密钥互转</div>
-      <div class="toolbar">
-        <select id="keyType">
-          <option value="s8a">S8 KeyA</option>
-          <option value="s8b">S8 KeyB</option>
-          <option value="s9a">S9 KeyA</option>
-          <option value="s9b">S9 KeyB</option>
-        </select>
-        <input id="keyInput" placeholder="输入任意一把密钥" style="width:220px" maxlength="14">
-        <button id="btnKeyConvert" class="ghost">转换</button>
-        <button id="btnKeyFill" class="ghost">填入上方</button>
-        <span id="keyToolMsg" class="msg"></span>
-      </div>
-      <div id="keyToolResult"></div>
-    </section>
-
-    <section class="panel">
-      <div class="panel-head"><h2>离线 dump</h2></div>
-      <div id="dropzone" class="dropzone">
-        <div class="toolbar">
-          <label class="filebtn" for="fileInput">选择 .dump 文件</label>
-          <input type="file" id="fileInput" accept=".dump,.bin,.dat,application/octet-stream" class="hidden-file">
-          <span id="fileName" class="msg"></span>
+    <div class="top-row">
+        <section class="panel">
+        <div class="panel-head"><h2>水控1 密钥</h2></div>
+        <div class="key-inputs">
+          <label class="field">
+            <span>S8 KeyA</span>
+            <input id="k8" placeholder="B4F230555FB9" maxlength="12">
+          </label>
+          <label class="field">
+            <span>S9 KeyA</span>
+            <input id="k9" placeholder="B4F310555FBD" maxlength="12">
+          </label>
         </div>
-        <textarea id="hexInput" rows="6" class="hexbox" placeholder="粘贴 1024 字节 hex"></textarea>
-        <div class="toolbar">
-          <button id="btnParseHex">解析 hex</button>
-          <button id="btnClearDump" class="ghost">清空</button>
-          <span id="dumpMsg" class="msg"></span>
-        </div>
-      </div>
-    </section>
 
-    <div id="log" class="log"></div>
+        <div class="divider"></div>
+
+        <div class="subhead">S8/S9 密钥互转</div>
+        <div class="toolbar">
+          <select id="keyType">
+            <option value="s8a">S8 KeyA</option>
+            <option value="s8b">S8 KeyB</option>
+            <option value="s9a">S9 KeyA</option>
+            <option value="s9b">S9 KeyB</option>
+          </select>
+          <input id="keyInput" placeholder="输入任意一把密钥" style="width:220px" maxlength="14">
+          <button id="btnKeyConvert" class="ghost">转换</button>
+          <button id="btnKeyFill" class="ghost">填入上方</button>
+          <span id="keyToolMsg" class="msg"></span>
+        </div>
+        <div id="keyToolResult"></div>
+      </section>
+
+      <section class="panel" id="uidKeysPanel">
+        <div class="panel-head"><h2>由 UID 推导的密钥</h2></div>
+        <div id="uidKeys" class="key-list"></div>
+      </section>
+    </div>
+
+
+
     <div id="result"></div>
+
+    <section class="panel" id="readerHexPanel">
+      <div class="panel-head"><h2>十六进制数据</h2></div>
+      <div id="readerHex" class="reader-hex"></div>
+    </section>
   </div>
 
-  <!-- ==================== 编辑 dump ==================== -->
+  <!-- ==================== 编辑 / 写卡 dump ==================== -->
   <div id="tab-edit" class="hidden">
     <div class="edit-layout">
       <div class="edit-main">
@@ -167,33 +173,54 @@
             <label class="field-inline">输出文件名
               <input id="e_filename" type="text" style="width:320px" placeholder="新卡.dump">
             </label>
-            <button id="btnEditApply">生成新 dump</button>
+            <button id="btnEditApply">保存修改</button>
             <button id="btnEditDownload" class="ghost" disabled>下载 .dump</button>
             <button id="btnEditReset" class="ghost">还原</button>
             <span id="editMsg" class="msg"></span>
           </div>
         </section>
 
-        <div id="result3"></div>
+        <section class="panel">
+          <div class="panel-head"><h2>写入卡片</h2></div>
+          <div class="toolbar" style="margin-bottom:10px">
+            <label class="field-inline">写入扇区
+              <input id="wrSectors" type="text" value="1,2,3,4,8,9" placeholder="如 1-4,8,9" style="width:180px">
+            </label>
+          </div>
+          <div class="write-options">
+            <label class="check"><input type="checkbox" id="wrTrailer"> 写入尾部区</label>
+            <label class="check"><input type="checkbox" id="wrS0"> 写入 Sector 0（CUID）</label>
+          </div>
+          <div class="toolbar">
+            <button id="btnWriteCard" class="ghost">写入到卡片</button>
+            <span id="writeMsg" class="msg"></span>
+          </div>
+          <div id="writeLog" class="log"></div>
+        </section>
+
       </div>
 
       <aside class="edit-side">
+        <div id="result3"></div>
         <section class="panel hex-panel">
           <div class="panel-head"><h2>十六进制数据</h2></div>
           <div id="hexView" class="hex-view"></div>
         </section>
       </aside>
     </div>
+
   </div>
 
 </main>
 
 <script src="js/core.js"></script>
+<script src="js/reader-hex.js"></script>
 <script src="js/pn532.js"></script>
 <script src="js/app.js"></script>
 <script src="js/android-nfc.js"></script>
-<script src="js/offline.js"></script>
 <script src="js/editor.js"></script>
+<script src="js/reader-export.js"></script>
+<script src="js/writer.js"></script>
 <script src="js/tabs.js"></script>
 <script src="js/key-tool.js"></script>
 <script src="js/demo.js"></script>

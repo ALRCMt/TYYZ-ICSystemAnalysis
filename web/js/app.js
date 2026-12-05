@@ -2,6 +2,17 @@
 /* ================= 交互 ================= */
 let port = null, pn = null, busy = false, stopFlag = false, BUSY = false;
 
+/* 合成尾块：KeyA + 访问位(从卡里读) + GPB + KeyB；读不到访问位时用默认值 */
+function makeTrailer(keyA, keyB, tr, defAcc){
+  let acc;
+  if(tr && tr.length === 16 && !(tr[6] === 0 && tr[7] === 0 && tr[8] === 0)){
+    acc = Array.from(tr.slice(6, 10));
+  }else{
+    acc = defAcc.slice();
+  }
+  return [...keyA, ...acc, ...keyB];
+}
+
 
 function setConnState(text, cls){
   const el = document.getElementById("connState");
@@ -41,6 +52,65 @@ async function pickPort(){
   }
 }
 
+async function connectPort(p){
+  port = p;
+  const info = p.getInfo ? p.getInfo() : {};
+  log(`端口 VID=0x${(info.usbVendorId||0).toString(16).toUpperCase()} PID=0x${(info.usbProductId||0).toString(16).toUpperCase()}`);
+
+  const auto = document.getElementById("autoBaud").checked;
+  const bauds = auto
+    ? [115200, 9600, 38400, 57600, 19200, 230400]
+    : [parseInt(document.getElementById("baud").value,10)];
+
+  async function attempt(b, sig, wake){
+    let inst = null;
+    try{
+      inst = await openPn(p, b, {dtr:sig.dtr, rts:sig.rts, wake:wake});
+      let fw = null;
+      for(let k=0;k<2 && !fw;k++){
+        try{ fw = await inst.cmd([0x02], 800); }catch(e){ await new Promise(r=>setTimeout(r,120)); }
+      }
+      if(!fw) throw new Error("无响应");
+      log(`成功：baud=${b} DTR=${sig.dtr} RTS=${sig.rts} wake=${wake} 固件 ` + fw.map(x=>x.toString(16).padStart(2,"0")).join(" "));
+      await inst.cmd([0x14,0x01,0x14,0x01], 1200).catch(()=>{});
+      pn = inst; port = p;
+      setConnState(`已连接 @${b}`, "ok");
+      return true;
+    }catch(e){
+      try{ if(inst) await inst.close(); }catch(_){}
+      return false;
+    }
+  }
+
+  let ok = false;
+  outer1:
+  for(const wake of [false, true, "slow"]){
+    for(const b of bauds){
+      if(await attempt(b, {dtr:true, rts:true}, wake)){ ok = true; break outer1; }
+    }
+    log(`唤醒方式 ${wake}: 未成功`);
+  }
+  if(!ok){
+    const sigs = [{dtr:true,rts:false},{dtr:false,rts:true},{dtr:false,rts:false}];
+    outer2:
+    for(const sig of sigs){
+      for(const b of [115200, 9600]){
+        for(const wake of [false, true]){
+          if(await attempt(b, sig, wake)){ ok = true; break outer2; }
+        }
+      }
+    }
+  }
+
+  if(ok) return true;
+
+  setConnState("连接失败", "err");
+  try{ await p.close(); }catch(e){}
+  port = null; pn = null;
+  log("所有组合无响应。可先运行 C:\\工具Tools\\PCR532\\nfc-bin\\nfc-list.exe 复位读卡器，再回来连接");
+  return false;
+}
+
 document.getElementById("btnConnect").addEventListener("click", async () => {
   if(!("serial" in navigator)){ log("此浏览器不支持 Web Serial（请用桌面 Chrome/Edge）"); return; }
   if(BUSY){ log("有操作正在进行，请稍等"); return; }
@@ -50,66 +120,44 @@ document.getElementById("btnConnect").addEventListener("click", async () => {
     await forceReleaseAll();
     let p;
     try{ p = await pickPort(); }catch(e){ log("未选择端口: " + e.message); return; }
-    port = p;
-    const info = p.getInfo ? p.getInfo() : {};
-    log(`端口 VID=0x${(info.usbVendorId||0).toString(16).toUpperCase()} PID=0x${(info.usbProductId||0).toString(16).toUpperCase()}`);
-
-    const auto = document.getElementById("autoBaud").checked;
-    const bauds = auto
-      ? [115200, 9600, 38400, 57600, 19200, 230400]
-      : [parseInt(document.getElementById("baud").value,10)];
-
-    async function attempt(b, sig, wake){
-      let inst = null;
-      try{
-        inst = await openPn(p, b, {dtr:sig.dtr, rts:sig.rts, wake:wake});
-        let fw = null;
-        for(let k=0;k<2 && !fw;k++){
-          try{ fw = await inst.cmd([0x02], 800); }catch(e){ await new Promise(r=>setTimeout(r,120)); }
-        }
-        if(!fw) throw new Error("无响应");
-        log(`成功：baud=${b} DTR=${sig.dtr} RTS=${sig.rts} wake=${wake} 固件 ` + fw.map(x=>x.toString(16).padStart(2,"0")).join(" "));
-        await inst.cmd([0x14,0x01,0x14,0x01], 1200).catch(()=>{});
-        pn = inst; port = p;
-        setConnState(`已连接 @${b}`, "ok");
-        return true;
-      }catch(e){
-        try{ if(inst) await inst.close(); }catch(_){}
-        return false;
-      }
-    }
-
-    let ok = false;
-    outer1:
-    for(const wake of [false, true, "slow"]){
-      for(const b of bauds){
-        if(await attempt(b, {dtr:true, rts:true}, wake)){ ok = true; break outer1; }
-      }
-      log(`唤醒方式 ${wake}: 未成功`);
-    }
-    if(!ok){
-      const sigs = [{dtr:true,rts:false},{dtr:false,rts:true},{dtr:false,rts:false}];
-      outer2:
-      for(const sig of sigs){
-        for(const b of [115200, 9600]){
-          for(const wake of [false, true]){
-            if(await attempt(b, sig, wake)){ ok = true; break outer2; }
-          }
-        }
-      }
-    }
-
-    if(ok){
-      document.getElementById("btnRead").disabled = false;
-    }else{
-      setConnState("连接失败", "err");
-      try{ await p.close(); }catch(e){}
-      port = null; pn = null;
-      log("所有组合无响应。可先运行 C:\\工具Tools\\PCR532\\nfc-bin\\nfc-list.exe 复位读卡器，再回来连接");
-    }
+    const ok = await connectPort(p);
+    if(ok) document.getElementById("btnRead").disabled = false;
   }catch(e){ log("连接异常: " + e.message); }
   finally{ BUSY = false; }
 });
+
+/* ---- 打开页面自动连接（只用已授权串口，不弹选择框） ---- */
+const autoConnectEl = document.getElementById("autoConnect");
+if(autoConnectEl){
+  const saved = localStorage.getItem("tyyz_auto_connect");
+  if(saved !== null) autoConnectEl.checked = saved === "1";
+  autoConnectEl.addEventListener("change", () => {
+    localStorage.setItem("tyyz_auto_connect", autoConnectEl.checked ? "1" : "0");
+  });
+}
+
+async function autoConnect(){
+  if(!autoConnectEl || !autoConnectEl.checked) return;
+  if(!("serial" in navigator)) return;
+  if(BUSY) return;
+  try{
+    const ports = await navigator.serial.getPorts();
+    if(!ports.length){
+      log("自动连接：没有已授权的串口，点一次「连接读卡器」授权后，下次打开会自动连接");
+      return;
+    }
+    BUSY = true;
+    try{
+      await forceReleaseAll();
+      const ok = await connectPort(ports[0]);
+      if(ok) document.getElementById("btnRead").disabled = false;
+    }finally{ BUSY = false; }
+  }catch(e){
+    log("自动连接失败：" + e.message);
+  }
+}
+
+setTimeout(autoConnect, 700);
 
 document.getElementById("btnDisconnect").addEventListener("click", async () => {
   await disconnect();
@@ -199,11 +247,17 @@ document.getElementById("btnRead").addEventListener("click", async () => {
     const tg = card.tg || 1;
     const blocks = {};
 
-    // Sector 0
+    // Sector 0（读全 3 个数据块 + 尾块）
     try{
-      await authKeyA(pn, tg, 0, [0xFF,0xFF,0xFF,0xFF,0xFF,0xFF], uid);
-      blocks[0] = await readBlock(pn, tg, 0);
-      log("Sector 0 读取成功");
+      const kFF = [0xFF,0xFF,0xFF,0xFF,0xFF,0xFF];
+      await authKeyA(pn, tg, 0, kFF, uid);
+      const b0 = await readBlock(pn, tg, 0);
+      let b1 = new Uint8Array(16), b2 = new Uint8Array(16);
+      try{ b1 = await readBlock(pn, tg, 1); }catch(e){}
+      try{ b2 = await readBlock(pn, tg, 2); }catch(e){}
+      let tr = null; try{ tr = await readBlock(pn, tg, 3); }catch(e){}
+      blocks[0] = [b0, b1, b2, makeTrailer(kFF, kFF, tr, [0xFF,0x07,0x80,0x69])];
+      log("Sector 0 读取成功（含尾块）");
     }catch(e){ log("Sector 0 读取失败: " + e.message); }
 
     // Sector 1-3
@@ -212,15 +266,19 @@ document.getElementById("btnRead").addEventListener("click", async () => {
       if(!await authKeyA(pn, tg, s*4, k123, uid)) throw new Error(`Sector ${s} 认证失败`);
       const arr = [];
       for(let b=0;b<3;b++) arr.push(await readBlock(pn, tg, s*4+b));
+      let tr = null; try{ tr = await readBlock(pn, tg, s*4+3); }catch(e){}
+      arr.push(makeTrailer(k123, k123, tr, [0xFF,0x07,0x80,0x69]));
       blocks[s] = arr;
-      log(`Sector ${s} 读取成功`);
+      log(`Sector ${s} 读取成功（含尾块）`);
     }
 
     // Sector 4
     const k4 = deriveS4A(uid);
     if(!await authKeyA(pn, tg, 16, k4, uid)) throw new Error("Sector 4 认证失败");
-    blocks[4] = [await readBlock(pn,tg,16), await readBlock(pn,tg,17), await readBlock(pn,tg,18)];
-    log("Sector 4 读取成功");
+    let tr4 = null; try{ tr4 = await readBlock(pn, tg, 19); }catch(e){}
+    blocks[4] = [await readBlock(pn,tg,16), await readBlock(pn,tg,17), await readBlock(pn,tg,18),
+                 makeTrailer(k4, S4B, tr4, [0x7F,0x07,0x88,0x69])];
+    log("Sector 4 读取成功（含尾块）");
 
     // Sector 8/9（可选，手动密钥）
     const k8in = document.getElementById("k8").value.replace(/[^0-9a-fA-F]/g,"");
@@ -233,14 +291,34 @@ document.getElementById("btnRead").addEventListener("click", async () => {
     if(k8 && k9){
       try{
         if(!await authKeyA(pn, tg, 32, k8, uid)) throw new Error("S8 认证失败");
-        blocks[8] = [await readBlock(pn,tg,32), await readBlock(pn,tg,33), await readBlock(pn,tg,34)];
+        let tr8 = null; try{ tr8 = await readBlock(pn, tg, 35); }catch(e){}
+        blocks[8] = [await readBlock(pn,tg,32), await readBlock(pn,tg,33), await readBlock(pn,tg,34),
+                     makeTrailer(k8, xor6(k8, T2), tr8, [0x78,0x77,0x88,0xBB])];
         if(!await authKeyA(pn, tg, 36, k9, uid)) throw new Error("S9 认证失败");
-        blocks[9] = [await readBlock(pn,tg,36), await readBlock(pn,tg,37), await readBlock(pn,tg,38)];
-        log("Sector 8/9 读取成功");
+        let tr9 = null; try{ tr9 = await readBlock(pn, tg, 39); }catch(e){}
+        blocks[9] = [await readBlock(pn,tg,36), await readBlock(pn,tg,37), await readBlock(pn,tg,38),
+                     makeTrailer(k9, xor6(k9, T2), tr9, [0x78,0x77,0x88,0xBB])];
+        log("Sector 8/9 读取成功（含尾块）");
       }catch(e){ log("Sector 8/9 读取失败: " + e.message); }
     }else{
       log("未提供 S8/S9 密钥，跳过水控1");
     }
+
+    // 空闲扇区 5–7、10–15：尝试默认密钥 FF，读出默认尾块（与 PCR532 dump 一致）
+    const kFF2 = [0xFF,0xFF,0xFF,0xFF,0xFF,0xFF];
+    let freeOk = 0;
+    for(const s of [5,6,7,10,11,12,13,14,15]){
+      try{
+        if(!await authKeyA(pn, tg, s*4, kFF2, uid)) continue;
+        const arr = [];
+        for(let b = 0; b < 3; b++) arr.push(await readBlock(pn, tg, s*4+b));
+        let tr = null; try{ tr = await readBlock(pn, tg, s*4+3); }catch(e){}
+        arr.push(makeTrailer(kFF2, kFF2, tr, [0xFF,0x07,0x80,0x69]));
+        blocks[s] = arr;
+        freeOk++;
+      }catch(e){}
+    }
+    if(freeOk) log("空闲扇区读取完成（" + freeOk + " 个）");
 
     // 组装 dump（未读扇区为 0）
     const dump = new Uint8Array(1024);
@@ -251,6 +329,7 @@ document.getElementById("btnRead").addEventListener("click", async () => {
     const r = parseCard(Array.from(dump));
     render(document.getElementById("result"), r);
     lastReadDump = new Uint8Array(dump);
+    if(typeof renderReaderHex === "function") renderReaderHex();
     document.getElementById("btnEditFromCard").disabled = false;
     log("完成（已保存到「编辑 dump」页可直接载入）");
   }catch(e){

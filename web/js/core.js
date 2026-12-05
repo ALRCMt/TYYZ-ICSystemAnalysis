@@ -43,6 +43,7 @@ function parseCard(d){
 
   // Sector 1
   const b40 = blk(1,0), b41 = blk(1,1), b42 = blk(1,2);
+  r.info.flag = b40[0];
   r.info.cardno = (b40[1]<<16)|(b40[2]<<8)|b40[3];
   r.info.role   = b40[4];
   r.info.name = "";
@@ -140,8 +141,9 @@ document.addEventListener("click", e => {
 });
 
 /* 渲染结果 */
-function render(el, r){
+function render(el, r, opts){
   const jiao = v => (v/10).toFixed(1) + " 元";
+  const compact = !!(opts && opts.compact);
   const w = r.wallet.current, o = r.wallet.older;
   const total = w.balance + w.cash;
   const roleTxt = r.info.role===0x09 ? "24级" : r.info.role===0x0A ? "25级" : r.info.role===0x0B ? "26级" : "0x"+r.info.role.toString(16).toUpperCase();
@@ -157,21 +159,22 @@ function render(el, r){
   /* ---------- 概览 ---------- */
   h += `<div class="result-panel">
     <div class="result-head">
-      <div class="uid-block">
-        <div class="uid-label">UID</div>
-        <div class="uid">${toHex(r.uid)}</div>
-      </div>
       <div class="identity">
         <div class="identity-name">${r.info.name || "(未解析姓名)"}</div>
         <div class="identity-meta">卡号 ${r.info.cardno} · ${roleTxt}</div>
+      </div>
+      <div class="uid-block">
+        <div class="uid-label">UID</div>
+        <div class="uid">${toHex(r.uid)}</div>
       </div>
     </div>
     <div class="result-fields">
       <div class="result-field"><span class="k">开卡日期</span><span class="v">${r.info.openDate}</span></div>
       <div class="result-field"><span class="k">状态字节</span><span class="v mono">${hex2(r.info.state)}</span></div>
-      <div class="result-field"><span class="k">最新钱包记录</span><span class="v">S${r.wallet.newerSector} · 序号 ${w.seq}</span></div>
-      <div class="result-field"><span class="k">水控1 数据</span><span class="v">${r.w1 ? "已解析（S9）" : (r.w1Reason === "bad" ? "结构异常" : "无数据")}</span></div>
+      <div class="result-field"><span class="k">卡类型</span><span class="v mono">0x${hex2(r.info.flag)}</span></div>
+      <div class="result-field"><span class="k">最新记录</span><span class="v">S${r.wallet.newerSector} · 序号 ${w.seq}</span></div>
     </div>
+    <div class="wallet-note">钱包更新于 ${w.time} · 当日累计 ${jiao(w.dayTotal)}</div>
   </div>`;
 
   /* ---------- 指标 ---------- */
@@ -184,20 +187,17 @@ function render(el, r){
     <div class="metric">
       <div class="metric-label">水控2（Sector 4）${r.w2Empty ? chip("未初始化","") : (r.w2.ok ? chip("校验通过","ok") : chip("校验失败","err"))}</div>
       <div class="metric-value">${(r.w2.balance/100).toFixed(2)}<span class="unit">元</span></div>
-      <div class="metric-sub">b4 = ${r.w2.b4} · b10 = 0x${hex2(r.w2.b10)}（计数 ${r.w2.b10}）</div>
-      <div class="metric-sub">b11 = ${r.w2.b11}（0=初始 1=已使用） · b13 = 0x${hex2(r.w2.b13)}（下笔计数）</div>
-      <div class="metric-code">B16 ${toHex(r.w2.raw)}</div>
+      <div class="metric-sub" title="b4 交易次数；b10 交易计数；b11 0=初始/1=已使用；b13 下笔计数">b4 ${r.w2.b4} · b10 0x${hex2(r.w2.b10)} · b11 ${r.w2.b11} · b13 0x${hex2(r.w2.b13)}</div>
     </div>
     <div class="metric">
       <div class="metric-label">水控1（Sector 9）${r.w1 ? (r.w1.ok ? chip("CRC 通过","ok") : chip("CRC 失败","err")) : chip("未读取","")}</div>
       <div class="metric-value">${r.w1 ? (r.w1.balance/100).toFixed(2) : "—"}${r.w1 ? '<span class="unit">元</span>' : ""}</div>
-      <div class="metric-sub">${r.w1 ? "CRC：存储 " + hex2((r.w1.crc>>8)&0xFF) + " " + hex2(r.w1.crc&0xFF) + " / 计算 " + hex2((r.w1.calc>>8)&0xFF) + " " + hex2(r.w1.calc&0xFF) : "需要 S8 / S9 密钥"}</div>
-      <div class="metric-sub">${r.w1 ? (r.w1.mirror ? "B37 = B38（两个镜像块一致）" : "B37 ≠ B38（镜像块不一致）") : ""}</div>
-      <div class="metric-code">${r.w1 ? "B37 " + toHex(r.w1.raw) : ""}</div>
+      <div class="metric-sub" title="CRC 存储值 / 计算值；B37 与 B38 为镜像块">${r.w1 ? "CRC " + hex2((r.w1.crc>>8)&0xFF) + " " + hex2(r.w1.crc&0xFF) + " / " + hex2((r.w1.calc>>8)&0xFF) + " " + hex2(r.w1.calc&0xFF) + " · B37 " + (r.w1.mirror ? "=" : "≠") + " B38" : "需要 S8 / S9 密钥"}</div>
     </div>
   </div>`;
 
-  /* ---------- 交易记录 ---------- */
+  /* ---------- 交易记录 + 密钥（并排） ---------- */
+  h += `<div class="result-cols single">`;
   h += `<div class="panel">
     <div class="panel-head"><h2>最近两笔交易</h2><span class="hint">消费 ${(r.wallet.lastAmount/10).toFixed(1)} 元</span></div>
     <div class="tw"><table>
@@ -207,15 +207,18 @@ function render(el, r){
     </table></div>
   </div>`;
 
-  /* ---------- 密钥 ---------- */
-  h += `<div class="panel">
-    <div class="panel-head"><h2>由 UID 推导的密钥</h2></div>
-    <div class="key-list">
-      ${keyRow("KeyA · Sector 1–3", r.keys.s123)}
-      ${keyRow("KeyA · Sector 4", r.keys.s4a)}
-      ${keyRow("KeyB · Sector 4", r.keys.s4b)}
-    </div>
-  </div>`;
+  /* ---------- 密钥：渲染到页面上方的固定面板 ---------- */
+  if(!compact){
+    const keysEl = document.getElementById("uidKeys");
+    if(keysEl){
+      keysEl.innerHTML =
+        keyRow("KeyA · Sector 1–3", r.keys.s123) +
+        keyRow("KeyA · Sector 4", r.keys.s4a) +
+        keyRow("KeyB · Sector 4", r.keys.s4b);
+    }
+  }
+
+  h += `</div>`;
 
   el.innerHTML = h;
 }

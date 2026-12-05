@@ -16,7 +16,7 @@
 
   function msg(t, cls){
     msgEl.textContent = t || "";
-    msgEl.className = cls || "muted";
+    msgEl.className = "msg" + (cls ? " " + cls : "");
   }
 
   inputEl.addEventListener("input", () => {
@@ -49,8 +49,11 @@
       const hex = toHexStr(arr);
       return `<div class="key-row"><span class="key-name">${name}</span><code class="key-val">${hex}</code><button class="copy-btn" data-copy="${hex}">复制</button></div>`;
     };
-    resEl.innerHTML = '<div class="key-list">' + row("S8 KeyA", s8a) + row("S8 KeyB", s8b) + row("S9 KeyA", s9a) + row("S9 KeyB", s9b) + '</div>';
-    msg("已转换：S9A = S8A ^ T1，KeyB = KeyA ^ T2", "ok");
+    const srcLabel = typeEl.options[typeEl.selectedIndex].text;
+    const items = [["S8 KeyA", s8a], ["S8 KeyB", s8b], ["S9 KeyA", s9a], ["S9 KeyB", s9b]]
+      .filter(it => it[0] !== srcLabel);
+    resEl.innerHTML = '<div class="key-list">' + items.map(it => row(it[0], it[1])).join("") + '</div>';
+    msg("已由 " + srcLabel + " 推导出 3 把密钥", "ok");
   }
 
   btnConvert.addEventListener("click", compute);
