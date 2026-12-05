@@ -22,12 +22,12 @@ S9B = S9A ^ 60 84 2D 00 00 0C
 所以只有 S8A 是自由度；以下所有攻击均针对 S8A。
 
 ```
-11.dump   B4F230555FB9   cardno=182760 uid=3779F969 date=24-08-21
-实验1     C289EDBF780E   cardno=177807 uid=D086ADF4 date=24-08-21
-实验2     DDF888D15F3D   cardno=159094 uid=BD6BFBC1 date=25-08-21
-实验3     2E0CA56BAC6D   cardno=159608 uid=4CE705D2 date=26-08-21
-实验4     31131815A8F6   cardno=181769 uid=3714136A date=25-08-21
-新1       9EC9AA1BEA2B   cardno=159829 uid=3CC7E5D1 date=24-08-21
+11.dump   B4F230555FB9   cardno=(略) uid=3779F969 date=24-08-21
+实验1     C289EDBF780E   cardno=(略) uid=D086ADF4 date=24-08-21
+实验2     DDF888D15F3D   cardno=(略) uid=BD6BFBC1 date=25-08-21
+实验3     2E0CA56BAC6D   cardno=(略) uid=4CE705D2 date=26-08-21
+实验4     31131815A8F6   cardno=(略) uid=3714136A date=25-08-21
+新1       9EC9AA1BEA2B   cardno=(略) uid=3CC7E5D1 date=24-08-21
 ```
 
 ## 1. 随机性统计（样本不足，仅趋势）
