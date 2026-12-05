@@ -1,0 +1,4 @@
+== nfc-bin\nfc.dll: 827 strings, 0 hits
+== nfc-bin\nfd.dll: 2876 strings, 0 hits
+== nfc-bin\libnfc.dll: 2475 strings, 0 hits
+== nfc-bin\mfocx64.exe: 3927 strings, 0 hits

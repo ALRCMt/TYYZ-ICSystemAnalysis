@@ -437,7 +437,7 @@ S9 KeyB: D4 77 3D 55 5F B1   ( = S8 KeyB ^ 00 01 20 00 00 04 )
 
 与 Sector 1–3、Sector 4 不同，S8/S9 的基础密钥**目前无法由 UID 或卡号推导**（试过异或/加法/旋转等线性关系均不成立），应为另一套派生体系（可能由主密钥 + 3DES 或后台生成）  
 
-为解决这一难点，目前进行的实验与突破  
+为解决这一难点，目前进行的[所有实验与突破](./S8S9/README.md)  
 
 ---
 
@@ -789,7 +789,7 @@ IC卡挂失后，只能去大食堂二楼**IC卡管理处**取消挂失或者补
 
 ## 四、实验与工具
 
-综合脚本
+### DUMP编辑脚本
 
 `scripts/dump-edit.py` 是 dump 读写一体的命令行脚本（Python，无第三方依赖），直接修改 dump 字段并自动重算校验：
 
@@ -812,18 +812,65 @@ python scripts/dump-edit.py in.dump -o out.dump --clear-sectors 2,3
 
 自动重算水控2 校验（b0/b1/b5/b15）、水控1 的 CRC 与 B37/B38 镜像、水控2 的 B16/B18 镜像，不需要手工算字节；不带参数运行会显示完整用法。
 
-Web 工具
+---
 
-`web/index.html` 是单文件网页，桌面 Chrome / Edge 打开即可（基于 Web Serial + PN532 读卡器）：
+### Web 工具
 
-- **读卡 / 解析**：读取 UID、卡号/姓名/开卡日期、消费钱包、水控2；水控1 需在页面填入 S8/S9 密钥；也支持直接上传 `.dump` 或粘贴 1024 字节 hex 解析；
-- **编辑 dump**：表单化修改金额、时间、卡面信息、清空扇区，实时预览，一键下载新 dump；
-- 网页只读卡、不写卡（写卡请用 PCR532，说明见 `web/README.md`）。
+`web/` 已是模块化页面（`index.html` + `js/*` + `css/style.css`），桌面 Chrome / Edge 打开即可（Web Serial + PN532 读卡器）：
 
-直接访问 ：<https://alrcmt.github.io/TYYZ-ICSystemAnalysis/>  
-请注意你需要有USB读卡器，且在桌面端访问，才可读卡  
-安卓系统读卡请使用：[YYZ-CardReader](https://github.com/ALRCMt/TYYZ-ICSystemAnalysis/releases)
+- **读卡 / 解析**：支持打开页面自动连接已授权串口；读取 UID、Sector 0–4 及尾块，水控1 填入 S8/S9 KeyA 后读取；S8/S9 密钥互转、UID 推导密钥置顶显示；结果区紧凑卡片，底部附四列十六进制数据；
+- **写卡 / 编辑 dump**：载入 `.dump`、粘贴 1024 字节 hex 或读卡结果；表单修改金额、时间、卡面信息，实时预览且始终基于初始 dump 重建（不会叠加）；支持按块编辑十六进制；「保存修改」后可下载；写卡可选择扇区，缺少尾块会拒绝写入，日志逐块显示认证与写入结果；
+- 下载的 dump 会补全 S0–S4、S8/S9（有密钥时）及空闲扇区尾块，与 PCR532 导出的文件一致；S8/S9 没有密钥时保持为空。
 
+在线访问：
+
+- <https://alrcmt.github.io/TYYZ-ICSystemAnalysis/>
+- <https://ht.tyyz2415.top/TYYZ-ICSystemAnalysis/>
+
+读卡需要 USB PN532 读卡器，并在桌面浏览器中使用；安卓手机读卡请使用：[TYYZ-CardReader](https://github.com/ALRCMt/TYYZ-ICSystemAnalysis/releases)
+
+---
+
+### S8S9 密钥脚本
+
+`scripts/crack_s89.py` 用来提取水控1（Sector 8/9）的密钥。水控1 的密钥算法尚未破解，所以思路是"先解出一把，再推出四把"：
+
+1. 读卡拿到 UID，直接推导出 **S1-3、S4** 的已知密钥；
+2. 交给 **PCR532 客户端自带的 `mfocx64`** 去拿 **S8 或 S9 的一把 KeyA**：
+   密钥本身是**发卡系统按 UID 计算**出来的，这一步只是通过它的**外部库/云端**命中计算结果——
+   先试已知/历史密钥，再扫内置的约 13 万把默认密钥库，必要时走云端候选查询；命中一把即停；
+3. 按固定异或关系推出全部四把：`S8B=S8A^T2`、`S9A=S8A^T1`、`S9B=S9A^T2`；
+4. 把 S1-3、S4、S8、S9 的密钥自动追加进 `auto_keys\h.dic`（小写、自动去重）。
+
+几个特点：
+
+- **实时输出**：用 ConPTY 跑 mfoc，进度一行行显示，不会像重定向那样卡着不动；
+- **命中即停**：第 8/9 扇区第一把 KeyA 出来的瞬间就杀掉 mfoc，不用再等另一个扇区（省一半时间）；
+- **三种模式**：字典（默认，PCR532 的 mfoc 内置密钥库 + 云端候选查询）、`mfcuk` 爆破、`HardNested`；
+- 依赖 Python 3 + `pywinpty`（`pip install pywinpty`）。
+
+```powershell
+# 默认：字典模式，读卡后自动解第一把
+python scripts/crack_s89.py
+
+# 手动指定 UID（不读卡）
+python scripts/crack_s89.py --uid 3DE6F4C1
+
+# 换破解方式
+python scripts/crack_s89.py --mode dark     # mfcuk 爆破
+python scripts/crack_s89.py --mode hard     # HardNested
+
+# 只显示 UID 推导出来的已知密钥，不连读卡器
+python scripts/crack_s89.py --uid 3DE6F4C1 --dry-run
+```
+
+> 脚本依赖 PCR532 的目录结构（`C:\工具Tools\PCR532`，内含 `mfocx64.exe`、`libnfc.conf` 和密钥库）。  
+> **密钥本身是发卡系统按 UID 计算出来的**；PCR532 的 mfoc 内置库/云端只是"拿到计算结果"的外部渠道
+> （库可能来自历史破解数据，碰巧覆盖到这些密钥，不代表算法不存在）。
+> 三代卡 nested 攻击无效，新卡首次扫描可能要十几分钟。
+
+---
+综合shiji
 <table >
 <tr>
 <th>实验组卡</th>
@@ -915,9 +962,6 @@ Web 工具
 目的：获取卡机身份识别相关信息  
 设计：有意挂失卡片，使用挂失卡在各卡机刷卡查看效果，补办卡后读取数据与原卡对比  
 结果：已完成，每台卡机都会检查数据库挂失状态，补办卡与旧卡UID不同，卡号与姓名为同等识别信息  
-
-
-明白了。下面是**逆向探寻阶段**用的脚本（用来猜公式、对样本的），不是最后成品工具。
 
 ---
 

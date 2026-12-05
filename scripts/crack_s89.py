@@ -23,6 +23,7 @@ import time
 import queue
 import codecs
 import argparse
+import atexit
 import subprocess
 import threading
 
@@ -222,6 +223,32 @@ def kill_leftovers():
             pass
 
 
+def make_dict_detector():
+    state = {"sector": 0, "summ": {}}
+
+    def det(buf):
+        for m in re.finditer(r"验证第(\d+)扇区", buf):
+            state["sector"] = int(m.group(1))
+        for m in re.finditer(r"sector:\s*(\d+),\s*type", buf, re.I):
+            state["sector"] = int(m.group(1))
+        for m in re.finditer(
+                r"Sector\s+(\d+)\s+-\s+Found\s+Key A:\s*([0-9a-fA-F]{12})\s+Found\s+Key B:\s*([0-9a-fA-F]{12})",
+                buf):
+            state["summ"][int(m.group(1))] = (m.group(2).lower(), m.group(3).lower())
+        phase1_done = ("Using sector 00 as an exploit sector" in buf
+                       or "Auth with all sectors succeeded" in buf
+                       or "We have all sectors encrypted with the default keys" in buf
+                       or "Please first detect a key and add it to the historical key" in buf)
+        if phase1_done and (8 in state["summ"] or 9 in state["summ"]):
+            return ("summary", dict(state["summ"]))
+        for m in re.finditer(r"Found Key:\s*A\s*\[([0-9a-fA-F]{12})\]", buf):
+            if state["sector"] >= 8:
+                return ("dict", state["sector"], m.group(1).lower())
+        return None
+
+    return det
+
+
 def make_detector(pattern, sector_from_buf=False):
     state = {"sector": 0}
 
@@ -270,13 +297,32 @@ def main():
             new_conf = re.sub(r"(pn532_uart:[^:]+:)\d+", r"\g<1>%d" % args.baud, conf_backup)
             open(conf_path, "w", encoding="utf-8").write(new_conf)
             print("[i] 临时把 libnfc.conf 波特率改成 %d" % args.baud)
+            def _restore_conf():
+                try:
+                    open(conf_path, "w", encoding="utf-8").write(conf_backup)
+                    print("\n[i] 已恢复 libnfc.conf")
+                except Exception:
+                    pass
+            atexit.register(_restore_conf)
         except Exception as e:
             print("[!] 改 libnfc.conf 失败: %s" % e)
             conf_backup = None
 
-    uid_hex = args.uid or read_uid(pcr)
+    card_uid = None if args.dry_run else read_uid(pcr)
+    if args.uid:
+        uid_hex = args.uid
+        if card_uid and card_uid.lower() != uid_hex.lower():
+            print("[!] 注意：读卡器上这张卡的 UID 是 %s，和你指定的 %s 不一致，改用实际卡上的 UID"
+                  % (card_uid, uid_hex))
+            uid_hex = card_uid
+    else:
+        uid_hex = card_uid
     if not uid_hex:
-        uid_hex = input("没读到卡，手动输入 UID（8 位 hex）: ").strip()
+        try:
+            uid_hex = input("没读到卡，手动输入 UID（8 位 hex）: ").strip()
+        except EOFError:
+            print("[!] 没读到卡，也没有可输入的 UID")
+            return 2
     uid_hex = re.sub(r"[^0-9a-fA-F]", "", uid_hex)
     if len(uid_hex) != 8:
         print("[!] UID 必须是 8 位十六进制")
@@ -309,7 +355,7 @@ def main():
         print("\n[*] 跑字典: mfocx64 %s" % " ".join(mfoc_args))
         print("    实时输出；第 8/9 扇区第一个 KeyA 出来就停（mfoc 固定先扫 S8，拿到任意一把即可推出四把）")
         print("    ---- mfoc 输出开始 ----")
-        det = make_detector(r"Found Key:\s*A\s*\[([0-9a-fA-F]{12})\]", sector_from_buf=True)
+        det = make_dict_detector()
         found, buf = stream_pty(exe, mfoc_args, pcr, env, det)
 
     elif args.mode == "dark":
@@ -323,11 +369,22 @@ def main():
     else:
         block = "32" if args.target == "S8" else "36"
         exe = os.path.join(pcr, "nfc-bin", "libnfc_hardnested.exe")
-        hn_args = [hex6(k1), "4", "A", block, "A"]
-        print("\n[*] HardNested %s KeyA（块 %s）" % (args.target, block))
-        sys.stdout.flush()
+        cands = [
+            (k1, 4, "S1 KeyA"),
+            (s4a, 16, "S4 KeyA"),
+            (bytes.fromhex("FFFFFFFFFFFF"), 0, "默认 FF KeyA"),
+        ]
         det = make_detector(r"Key\s*=\s*\[([0-9a-fA-F]{12})\]")
-        found, buf = stream_pty(exe, hn_args, pcr, env, det)
+        for key, blk, name in cands:
+            print("\n[*] HardNested %s KeyA（块 %s），已知 %s" % (args.target, block, name))
+            sys.stdout.flush()
+            t0 = time.time()
+            found, buf = stream_pty(exe, [hex6(key), str(blk), "A", block, "A"], pcr, env, det)
+            if found:
+                break
+            if time.time() - t0 > 120:
+                break
+            print("[i] 这把已知 key 不对，换下一把")
 
     kill_leftovers()
 
@@ -342,14 +399,38 @@ def main():
                 pass
         return 1
 
-    sector, key_hex = found
-    print("\n[+] 第 %d 扇区 KeyA = %s，已停止" % (sector, key_hex))
-
-    kb = bytes.fromhex(key_hex)
-    s8a = xor6(kb, T1) if sector == 9 else kb
-    s8b = xor6(s8a, T2)
-    s9a = xor6(s8a, T1)
-    s9b = xor6(s9a, T2)
+    if found[0] == "summary":
+        keys = found[1]
+        def pick(sec):
+            v = keys.get(sec)
+            return (bytes.fromhex(v[0]), bytes.fromhex(v[1])) if v else (None, None)
+        a8, b8 = pick(8)
+        a9, b9 = pick(9)
+        s8a = a8 or (xor6(a9, T1) if a9 else None)
+        s9a = a9 or (xor6(s8a, T1) if s8a else None)
+        s8b = b8 or (xor6(s8a, T2) if s8a else None)
+        s9b = b9 or (xor6(s9a, T2) if s9a else None)
+        if not (s8a and s8b and s9a and s9b):
+            print("\n[!] 第一阶段只拿到部分密钥，信息不足")
+            return 1
+        blank = all(x == b"\xff" * 6 for x in (s8a, s8b, s9a, s9b))
+        print("\n[+] 第一阶段就找到了 S8/S9 密钥（不需要破解）%s" % ("——这是空白/未加密卡，全部是 FF" if blank else ""))
+    elif found[0] == "dict":
+        sector, key_hex = found[1], found[2]
+        print("\n[+] 第 %d 扇区 KeyA = %s，已停止" % (sector, key_hex))
+        kb = bytes.fromhex(key_hex)
+        s8a = xor6(kb, T1) if sector == 9 else kb
+        s8b = xor6(s8a, T2)
+        s9a = xor6(s8a, T1)
+        s9b = xor6(s9a, T2)
+    else:
+        sector, key_hex = found
+        print("\n[+] 第 %d 扇区 KeyA = %s，已停止" % (sector, key_hex))
+        kb = bytes.fromhex(key_hex)
+        s8a = xor6(kb, T1) if sector == 9 else kb
+        s8b = xor6(s8a, T2)
+        s9a = xor6(s8a, T1)
+        s9b = xor6(s9a, T2)
 
     print("")
     print("================ 结果 ================")

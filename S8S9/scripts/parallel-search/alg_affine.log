@@ -1,0 +1,22 @@
+  done t1
+  done t2
+  done t3
+  done t4
+  done t5
+  done t6
+  done t7
+T9 single-bit-source candidates per output bit (min/max): 1 125
+  done t9
+  done t10
+
+===== SUMMARY alg_affine =====
+  T1 pairs ruled out by functional collision: 114
+  T2 y=(a*x+b) mod 256 models: 59904
+  T3 GF(2^8) y=a*x^b models: 18240
+  T4 rotl/swapnib/not + const models: 5850
+  T5 x^k + const models: 4914
+  T6 quadratic mod256 models: 30720
+  T7 internal s8a byte-relation models: 8400
+  T9 input bits = 312; per output bit #single-bit sources: None
+  T10 shared-transform models: 2700
+  HITS: 0

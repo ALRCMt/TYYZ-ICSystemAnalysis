@@ -12,8 +12,8 @@ android {
         applicationId = "top.tyyz2415.cardreader"
         minSdk = 21
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.5-readonly"
+        versionCode = 6
+        versionName = "0.6-readonly"
     }
 
     buildTypes {
@@ -32,9 +32,15 @@ android {
     }
 }
 
-// 构建前把仓库里的 web/index.html 同步到 assets，保证网页只有一份源码
-val syncWebAssets by tasks.registering(Copy::class) {
-    from(rootProject.file("../web/index.html"))
+// 构建前把仓库里的整个 web 目录同步到 assets（index.html + css/js），保证网页只有一份源码
+val syncWebAssets by tasks.registering(Sync::class) {
+    from(rootProject.file("../web")) {
+        exclude("README.md")
+        filesMatching("index.html") {
+            // APK 内用本地 file:// 资源，去掉网页版的 ?v= 缓存参数
+            filter { line -> line.replace(Regex("\\?v=[0-9A-Za-z]+"), "") }
+        }
+    }
     into(layout.projectDirectory.dir("src/main/assets"))
 }
 tasks.named("preBuild") { dependsOn(syncWebAssets) }

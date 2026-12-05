@@ -1,0 +1,57 @@
+# PN532CardReader.exe  utf16 strings: 31026
+
+## A. crypto-API related strings
+
+## B. Chinese keyword strings
+  0x0deb88 >>删除历史密钥ToolStripMenuItem.Type駒
+  0x0def0a >>密钥破解ToolStripMenuItem.Type鹐
+  0x0df1ba >>更新密钥库ToolStripMenuItem.Type
+  0x0df41c >>生成密钥库ToolStripMenuItem.Type
+  0x0df612 >>编辑历史密钥ToolStripMenuItem.Type
+  0x0ed786 删除历史密钥ToolStripMenuItem.ShortcutKeys
+  0x0ed810 删除历史密钥ToolStripMenuItem.Text
+  0x0edc00 密钥破解ToolStripMenuItem.Size勧
+  0x0eded6 更新密钥库ToolStripMenuItem.Size圄
+  0x0ee1a0 生成密钥库ToolStripMenuItem.ShortcutKeys寗
+  0x0ee226 生成密钥库ToolStripMenuItem.Text崠
+  0x0ee49e 编辑历史密钥ToolStripMenuItem.ShortcutKeys慅
+  0x0ee528 编辑历史密钥ToolStripMenuItem.Text抎
+  0x1684b2 >>列出全卡密钥ToolStripMenuItem.Type
+  0x1686ba >>导出密钥字典ToolStripMenuItem.Type
+  0x16b57a 列出全卡密钥ToolStripMenuItem.Size
+  0x16b896 导出密钥字典ToolStripMenuItem.Size
+  0x19c9f0 _计算得到BCC
+  0x19d0bc 密钥破解
+  0x19d18e 已导出密钥字典文件
+  0x19d1da 已更新扇区
+  0x19d458 当前扇区数据仍有错误_不能执行修改
+  0x19d490 当前选定扇区0
+  0x19d56c 扇区0
+  0x19d5e0 无密钥
+  0x19d614 显示扇区
+  0x19d7f4 该扇区UID校验值错误_已自动更正
+  0x19d852 该扇区一切正常
+  0x19d89c 该扇区访问控制位损坏_写入将会损坏卡片_请重新设置
+  0x19d90a 该扇区访问控制位无效_写入将会损坏卡片_请重新设置
+  0x19db9e 请选择一个包含目标卡密钥的MFD文件_通常是已经破解出的该卡
+  0x1c49e4 用户名或密码不能为空！
+  0x1c4aae 用户名长度不能少于4，密码长度不能少于5！
+  0x1c4bc4 用户名或密码中不能有空格！
+  0x1c4c60 记住用户名，密码，自动登录
+  0x1c4cca 找回密码
+  0x1c6b36 ###此卡为非UID，全加密卡，尝试密钥破解或者全加密破解，实在
+  0x1c7cc6 侦测模式设置成功，默认为第8卡槽进行侦测
+  0x1c7d9e 历史密钥太多会导致软件运行速度太慢,请先删除历史密钥
+  0x1c7dd4 历史密钥太多
+  0x1c86fe 0儀云密钥是通过穷举+漏洞，可能需要一个晚上的时间，收拾好东西，去干点其他事情吧！！
+  0x1c8764 密钥库不存在，请先更新密钥库
+  0x1c8782 密钥库提示笁The key dictionary is not exist ,please update key dic first!
+  0x1c8ebc ./nfc-data/tmp/mcttxt1.tmp愀发现文件BCC校验出错或者控制位错误，将会到S50 TOOLS进行修复，点击扇区，自动修复BCC
+  0x1c904c 密钥库不存在，请保持网络畅通
+  0x1c9082 最多就15个扇区
+  0x1c9094 密钥库不存在，请更新密钥库猁请输入你要设置的起始扇区，例如你已经跑完了10个扇区，你可以输入10，这样节约你的时间，你也可以对某个扇区进行爆破
+  0x1c91ae 全加密解卡失败，请先更新密钥库，请点击左下方 --
+  0x1c91e2  更新密钥库 按钮！老芣鱙
+
+## C. all strings >=5 chars that look like ui/log text (ASCII, filtered)
+  count=771 (omitted; see keyword hits above)

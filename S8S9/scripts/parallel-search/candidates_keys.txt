@@ -1,0 +1,45 @@
+# candidates_keys.txt — rev-osint 输出（2026-11-08）
+#
+# 结论：在 PCR532 软件包中【没有找到】任何 DES/AES/SM4 S-box 表，
+#       也【没有找到】任何疑似母密钥(master key)/分散算法的常量。
+#       因此没有可导出的“候选母密钥”。本文件保留结论 + 仅供 crypto-hyp 参考的实测数据。
+
+## 1. 负结果（已穷举验证）
+# DES S1 平铺表      (14 04 0D 01 02 0F 0B 08 03 0A 06 0C 05 09 00 07) : 12 个二进制中 0 命中
+# DES SP-box 常量    (00 00 01 01 04 00 00 00 ...)                      : 0 命中
+# AES S-box          (63 7C 77 7B F2 6B 6F C5 ...)                      : 0 命中
+# AES RCON           (01 02 04 08 10 20 40 80 1B 36)                    : 0 命中
+# SM4 S-box          (D6 90 E9 FE CC E1 3D B7 ...)                      : 0 命中
+# SM4 FK             (A3 B1 BA C6)                                      : 0 命中
+# 256 字节置换表(任意非标准 S-box)：仅 3 处，均为 位反转/CRC 表，非密码学：
+#   nfc-bin\nfc.dll    @0x17FC0  00 80 40 C0 20 A0 60 E0 10 90 50 D0 30 B0 70 F0 ...
+#   nfc-bin\nfd.dll    @0x41C10  同上
+#   nfc-bin\libnfc.dll @0x20320  同上
+# PN532CardReader.exe(.NET) 内 crypto API 字符串(DES/TripleDES/CryptoServiceProvider/
+#   Rijndael/AES/SHA/MD5/HMAC/RNGCryptoServiceProvider/KeySize/Cipher): 0 个
+# 中文关键词 分散/母卡/PSAM/算法/密钥生成 : 0 个（只有“密钥破解/穷举+漏洞/生成密钥库/导出密钥字典”）
+
+## 2. 公开字典归属检验（这是唯一被证实的“来源”）
+# libnfc.db (11,480,358 B, 41,783 行, 首字节 FFFFFFFFFFFF A0A1A2A3A4A5 D3F7D3F7D3F7 ...)
+#   -> 6 张卡的 24 把 S8/S9 密钥：全部不在其中（raw 6-byte / 大写hex / 小写hex / 空格 / 冒号 均无）
+#   -> 对照：FKEY A0A1A2A3A4A5 在、NDEF D3F7D3F7D3F7 在 => 字典确实被正确扫描，负结果是可信的
+#   -> 我们的 S1/S4 密钥同样不在该字典
+# blank.db / blankq.db：0 命中（且内容是空白卡模板）
+#
+# S8/S9 密钥在本机只出现于 4 类文件：
+#   (a) 卡片 dump 的扇区尾块（应当在）
+#   (b) auto_keys\h.dic —— 软件的“历史密钥”列表（用户/软件找到的密钥按发现顺序追加）
+#   (c) nfc-data\tmp\Mfoc.tmp —— mfoc 工作文件
+#   (d) dumpfiles\*.dump 副本
+#   => 这些全部是“已破解得到的密钥记录”，不是算法输入/输出。
+
+## 3. auto_keys\h.dic 全量（60 条，按发现顺序；纯参考，非母密钥）
+# 0dc42c13be1b5 04c3381a2e81 a2020bc0718d 9ec9aa1bea2b fe4d871bea27 9ec88a1bea2f fe4ca71bea23
+# dc42c13be1b5 7f14d5802ef6 05fc8603f0ea dd0d25d4c4a3 fbd97f115819 cbdf25936318 e966172ea5ba
+# 01bf13fd5c84 2b2aed229875 2eee684e5da8 b7d0bd49cd58 7bd40dff9e60 d71935017574 e4c2e8281c86
+# e07b6dfbf1c2 8d2f60f60b1c 62fadd835fbe 04c886069681 b4f230555fb9 b4f310555fbd a2020bc0718d
+# d4761d555fb5 d4773d555fb1 9d67891ea059 042f79520b81 c289edbf780e c288cdbf780a a20dc0bf7802
+# a20ce0bf7806 7052df2b4d34 044294043e81 ddf888d15f3d ddf9a8d15f39 bd7ca5d15f31 bd7d85d15f35
+# dc42c13be1b5 04c3381a2e81 9ec9aa1bea2b 9ec88a1bea2f fe4d871bea27 fe4ca71bea23 fc412138c1c5
+# 04b318fa2d81 2e0ca56bac6d 2e0d856bac69 4e88886bac61 4e89a86bac65 0ff9378032be 04c8ebec9581
+# 31131815a8f6 31123815a8f2 51973515a8fa 51961515a8fe
