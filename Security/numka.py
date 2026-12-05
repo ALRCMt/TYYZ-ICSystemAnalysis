@@ -4,8 +4,8 @@ import time
 import random
 
 # ========== 配置区域 ==========
-START_UBYID = 2000          # 起始 ubyid
-END_UBYID = 3000         # 结束 ubyid（自己改）
+START_UBYID =   1        # 起始 u
+END_UBYID =   1       # 结束
 OUTPUT_CSV = "numka_ownname.csv"
 # =============================
 
