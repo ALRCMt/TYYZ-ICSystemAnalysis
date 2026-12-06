@@ -63,4 +63,4 @@ with open(OUTPUT_CSV, "w", newline="", encoding="utf-8-sig") as f:
         delay = random.uniform(0.2, 1.2)
         time.sleep(delay)
 
-print(f"\n完成！共获取到 {len(results)} 条有效对应关系，已保存到 {OUTPUT_CSV}")
+print(f"\n获取到 {len(results)} 条有效对应关系，已保存到 {OUTPUT_CSV}")
