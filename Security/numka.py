@@ -1,66 +1,58 @@
-import requests
-import csv
-import time
-import random
 
-# ========== 配置区域 ==========
-START_UBYID =   1        # 起始 u
-END_UBYID =   1       # 结束
-OUTPUT_CSV = "numka_ownname.csv"
-# =============================
+import requests, csv, time, random, sys, os
+
+ids = set()
+for p in sys.argv[1].split(","):
+    if "-" in p:
+        a, b = map(int, p.split("-"))
+        ids.update(range(a, b + 1))
+    else:
+        ids.add(int(p))
+
+SAVE_CSV = len(sys.argv) < 3 or sys.argv[2].lower() != "false"
+OUTPUT_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "numka_ownname.csv")
 
 url = "http://hntyyzpay.daoshaoshan.com/ashx/getServiceCharge.ashx"
 results = []
 
-# 打开文件，写入表头
-with open(OUTPUT_CSV, "w", newline="", encoding="utf-8-sig") as f:
-    writer = csv.DictWriter(f, fieldnames=["ubyid", "numka", "ownname"])
+f = open(OUTPUT_CSV, "w", newline="", encoding="utf-8-sig") if SAVE_CSV else None
+writer = csv.DictWriter(f, fieldnames=["ubyid", "numka", "ownname"]) if f else None
+
+if writer:
     writer.writeheader()
-
-    for ubyid in range(START_UBYID, END_UBYID + 1):
-        params = {
-            "ubyid": ubyid,
-            "pageindex": 1,
-            "num": 100,
-            "conn": "hntyyz"
-        }
-
+    
+try:
+    for ubyid in sorted(ids):
         try:
-            resp = requests.get(url, params=params, timeout=10)
-            data = resp.json()
+            data = requests.get(url, params={
+                "ubyid": ubyid,
+                "pageindex": 1,
+                "num": 100,
+                "conn": "hntyyz"
+            }, timeout=10).json()
+
+            if isinstance(data, list):
+                for item in data:
+                    numka = str(item.get("numka", "")).strip()
+                    ownname = str(item.get("ownname", "")).strip()
+
+                    if numka and ownname:
+                        row = {"ubyid": ubyid, "numka": numka, "ownname": ownname}
+                        results.append(row)
+                        print(f"{ubyid} → {numka} | {ownname}")
+
+                        if writer:
+                            writer.writerow(row)
+                            f.flush()
+                        break
+
         except Exception as e:
-            print(f"ubyid={ubyid} 请求失败: {e}")
-            time.sleep(random.uniform(1, 3))
-            continue
+            print(f"{ubyid} 请求失败: {e}")
 
-        # 接口返回的是数组
-        if not isinstance(data, list) or len(data) == 0:
-            time.sleep(random.uniform(0.5, 2))
-            continue
+        time.sleep(random.uniform(0.2, 1.2))
 
-        # 只取第一条有效的 numka + ownname
-        found = False
-        for item in data:
-            numka = str(item.get("numka", "")).strip()
-            ownname = str(item.get("ownname", "")).strip()
+finally:
+    if f:
+        f.close()
 
-            if numka and ownname:          # 两个都不为空才要
-                results.append({
-                    "ubyid": ubyid,
-                    "numka": numka,
-                    "ownname": ownname
-                })
-                # 边跑边写
-                writer.writerow({"ubyid": ubyid, "numka": numka, "ownname": ownname})
-                print(f"ubyid={ubyid} → {numka} | {ownname}")
-                found = True
-                break                      # 取到第一个就跳出
-        
-        if not found:
-             pass # 没找到有效数据，不写行
-
-        # 随机延迟 0.2 ~ 1.2 秒
-        delay = random.uniform(0.2, 1.2)
-        time.sleep(delay)
-
-print(f"\n完成！共获取到 {len(results)} 条有效对应关系，已保存到 {OUTPUT_CSV}")
+print(f"\n完成，共获取 {len(results)} 条")
