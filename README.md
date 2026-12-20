@@ -555,6 +555,7 @@ Trailer: FF FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF
  
 
 硬件方面：  
+
 - 一体式水控机：直接接在水管上，插卡出水；  
 - 外壳无厂商标签，只印“IC节水智能控制器”；  
 - 显示：**红色 5 位数码管**；待机显示 `01001`（同型机都一样，疑为机号/版本）；
@@ -1054,25 +1055,33 @@ python scripts/dump-edit.py in.dump -o out.dump --clear-sectors 2,3
 `scripts/crack_s89.py` 用来提取水控1（Sector 8/9）的密钥。水控1 的密钥算法尚未破解，所以思路是"先解出一把，再推出四把"：
 
 1. 读卡拿到 UID，直接推导出 **S1-3、S4** 的已知密钥；
-2. 交给 **PCR532 客户端自带的 `mfocx64`** 去拿 **S8 或 S9 的一把 KeyA**：
+2. 交给 **PCR532 客户端自带的 `mfoc`** 去拿 **S8 或 S9 的一把 KeyA**：
    密钥本身是**发卡系统按 UID 计算**出来的，这一步只是通过它的**外部库/云端**命中计算结果——
    先试已知/历史密钥，再扫内置的约 13 万把默认密钥库，必要时走云端候选查询；命中一把即停；
 3. 按固定异或关系推出全部四把：`S8B=S8A^T2`、`S9A=S8A^T1`、`S9B=S9A^T2`；
 4. 把 S1-3、S4、S8、S9 的密钥自动追加进 `auto_keys\h.dic`（小写、自动去重）。
 
+默认参数按 **PCR532 GUI 的“一键解卡”同款**走：**64 位 `mfocx64.exe` + `-x 3` + 自动带 `h.dic`**。
+想关掉 `-x 3` 和自动带历史密钥，加 `--legacy`；想试 32 位，加 `--mfoc32`。
+
 几个特点：
 
 - **实时输出**：用 ConPTY 跑 mfoc，进度一行行显示，不会像重定向那样卡着不动；
 - **命中即停**：第 8/9 扇区第一把 KeyA 出来的瞬间就杀掉 mfoc，不用再等另一个扇区（省一半时间）；
-- **三种模式**：字典（默认，PCR532 的 mfoc 内置密钥库 + 云端候选查询）、`mfcuk` 爆破、`HardNested`；
+- **三种模式**：字典（默认，GUI 同款）、`mfcuk` 爆破、`HardNested`；
+- **可对比**：`--legacy`、`--no-x3`、`--no-hist`、`--mfoc32` 可以逐项切换；
 - 依赖 Python 3 + `pywinpty`（`pip install pywinpty`）。
 
 ```powershell
-# 默认：字典模式，读卡后自动解第一把
+# 默认：GUI 同款（64位 mfoc + -x 3 + h.dic），读卡后自动解第一把
 python scripts/crack_s89.py
 
 # 手动指定 UID（不读卡）
 python scripts/crack_s89.py --uid 3DE6F4C1
+
+# 旧行为 / 逐项对比
+python scripts/crack_s89.py --legacy          # 64位 mfocx64、无 -x 3、不带 h.dic
+python scripts/crack_s89.py --no-x3 --no-hist   # 只关 GUI 同款参数
 
 # 换破解方式
 python scripts/crack_s89.py --mode dark     # mfcuk 爆破
@@ -1082,7 +1091,7 @@ python scripts/crack_s89.py --mode hard     # HardNested
 python scripts/crack_s89.py --uid 3DE6F4C1 --dry-run
 ```
 
-> 脚本依赖 PCR532 的目录结构（`C:\工具Tools\PCR532`，内含 `mfocx64.exe`、`libnfc.conf` 和密钥库）。  
+> 脚本依赖 PCR532 的目录结构（`C:\工具Tools\PCR532`，内含 `mfoc.exe`、`mfocx64.exe`、`libnfc.conf` 和密钥库）。  
 > **密钥本身是发卡系统按 UID 计算出来的**；PCR532 的 mfoc 内置库/云端只是"拿到计算结果"的外部渠道
 > 三代卡 nested 攻击无效，新卡首次扫描可能要十几分钟。
 
