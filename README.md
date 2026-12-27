@@ -1055,9 +1055,12 @@ python scripts/dump-edit.py in.dump -o out.dump --clear-sectors 2,3
 `scripts/crack_s89.py` 用来提取水控1（Sector 8/9）的密钥。水控1 的密钥算法尚未破解，所以思路是"先解出一把，再推出四把"：
 
 1. 读卡拿到 UID，直接推导出 **S1-3、S4** 的已知密钥；
-2. 交给 **PCR532 客户端自带的 `mfoc`** 去拿 **S8 或 S9 的一把 KeyA**：
-   密钥本身是**发卡系统按 UID 计算**出来的，这一步只是通过它的**外部库/云端**命中计算结果——
-   先试已知/历史密钥，再扫内置的约 13 万把默认密钥库，必要时走云端候选查询；命中一把即停；
+2. 交给 **PCR532 客户端自带的 `mfocx64`** 去拿 **S8 或 S9 的一把 KeyA**。真正干活的是 `mfocx64`，脚本本身不实现 Crypto1：
+   - 先用默认密钥 + S1/S4 推导键 + `h.dic` 做全卡认证（这次 206 把）；
+   - 再用已知扇区做 nested；这次是三代非漏洞卡，`probe 0, distance 65439` 直接失败；
+   - `First, try already broken keys` 在原生 mfoc 里是本次运行已破出的 key；厂商版紧接着还有 keystore 工作集（日志：`获取密钥数量：102384，进行优化`），逐把验证 S8；这次在 32.3974% 命中一把 KeyA。
+   - 这个 102384 是厂商版 keystore 的**优化后工作集**，不是 `h.dic`、不是 `libnfc.db`、本次也没有云端查询；厂商没公开它的内部生成/筛选规则。原生 mfoc 的 `brokenKeys` 只是本次已破出的 key，不能和这个 keystore 混为一谈。
+   命中即停；`S8B/S9A/S9B` 是脚本用 T1/T2 异或出来的，不是 mfoc 另外解的。
 3. 按固定异或关系推出全部四把：`S8B=S8A^T2`、`S9A=S8A^T1`、`S9B=S9A^T2`；
 4. 把 S1-3、S4、S8、S9 的密钥自动追加进 `auto_keys\h.dic`（小写、自动去重）。
 
@@ -1068,7 +1071,7 @@ python scripts/dump-edit.py in.dump -o out.dump --clear-sectors 2,3
 
 - **实时输出**：用 ConPTY 跑 mfoc，进度一行行显示，不会像重定向那样卡着不动；
 - **命中即停**：第 8/9 扇区第一把 KeyA 出来的瞬间就杀掉 mfoc，不用再等另一个扇区（省一半时间）；
-- **三种模式**：字典（默认，GUI 同款）、`mfcuk` 爆破、`HardNested`；
+- **三种模式**：`dict`（默认，GUI 同款：先做已知密钥认证，nested 失败后退回候选库扫描）、`mfcuk` 爆破、`HardNested`；
 - **可对比**：`--legacy`、`--no-x3`、`--no-hist`、`--mfoc32` 可以逐项切换；
 - 依赖 Python 3 + `pywinpty`（`pip install pywinpty`）。
 
@@ -1092,8 +1095,8 @@ python scripts/crack_s89.py --uid 3DE6F4C1 --dry-run
 ```
 
 > 脚本依赖 PCR532 的目录结构（`C:\工具Tools\PCR532`，内含 `mfoc.exe`、`mfocx64.exe`、`libnfc.conf` 和密钥库）。  
-> **密钥本身是发卡系统按 UID 计算出来的**；PCR532 的 mfoc 内置库/云端只是"拿到计算结果"的外部渠道
-> 三代卡 nested 攻击无效，新卡首次扫描可能要十几分钟。
+> **怎么理解“密钥来源”**：密钥本身仍按发卡系统按 UID 计算来理解，但脚本没有算出这个函数；它实际是从 mfoc 候选库里把结果扫出来的。
+> nested 这次没有成功，库命中也不能反证算法不存在。三代卡 nested 攻击无效，新卡首次扫描可能要十几分钟。
 
 ---
 

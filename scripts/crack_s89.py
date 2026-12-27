@@ -384,6 +384,7 @@ def main():
         print("\n[*] 跑字典: %s %s" % (exe_name, " ".join(mfoc_args)))
         if gui_mode:
             print("    GUI 同款：64位 mfocx64 + -x 3 + h.dic（逐条 -k）%s" % ("（已关闭）" if (args.no_x3 or args.no_hist) else ""))
+        print("    流程：默认/已知密钥认证 → nested → 失败后退回 already broken keys 候选库扫描")
         print("    实时输出；第 8/9 扇区第一个 KeyA 出来就停（mfoc 固定先扫 S8，拿到任意一把即可推出四把）")
         print("    ---- mfoc 输出开始 ----")
         det = make_dict_detector()
