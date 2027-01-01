@@ -105,17 +105,21 @@ jobs:
         working-directory: ios
         run: |
           set -e
+          run_to() {
+            local secs="$1"; shift
+            python3 -c 'import subprocess,sys; subprocess.run(sys.argv[2:], timeout=float(sys.argv[1]))' "$secs" "$@"
+          }
           xcrun simctl list devices available | grep -E 'iPhone' | head -8 || true
           DEVICE_ID=$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
           echo "Simulator device: $DEVICE_ID"
-          timeout 120 xcrun simctl boot "$DEVICE_ID" || true
-          timeout 300 xcrun simctl bootstatus "$DEVICE_ID" -b || true
+          run_to 120 xcrun simctl boot "$DEVICE_ID" || true
+          run_to 360 xcrun simctl bootstatus "$DEVICE_ID" -b || true
           APP_PATH="build-sim/Build/Products/Debug-iphonesimulator/Lemont.app"
           ls -la "$APP_PATH"
-          timeout 90 xcrun simctl install "$DEVICE_ID" "$APP_PATH"
-          timeout 60 xcrun simctl launch "$DEVICE_ID" top.tyyz2415.lemont
+          run_to 90 xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+          run_to 60 xcrun simctl launch "$DEVICE_ID" top.tyyz2415.lemont
           sleep 10
-          timeout 60 xcrun simctl io "$DEVICE_ID" screenshot sim-smoke.png
+          run_to 60 xcrun simctl io "$DEVICE_ID" screenshot sim-smoke.png
           ls -lh sim-smoke.png
 
       - name: Upload simulator screenshot
