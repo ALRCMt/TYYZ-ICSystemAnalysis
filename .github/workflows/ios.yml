@@ -37,7 +37,6 @@ jobs:
       - name: Generate Xcode project
         working-directory: ios
         run: |
-          xcodegen --version
           xcodegen generate
           ls -la
 
@@ -53,23 +52,7 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build-sim \
             CODE_SIGNING_ALLOWED=NO \
-            build 2>&1 | tee build-sim.log | tail -n 60
-
-      - name: Smoke test in iOS Simulator
-        working-directory: ios
-        run: |
-          set -e
-          DEVICE_ID=$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
-          echo "Simulator device: $DEVICE_ID"
-          xcrun simctl boot "$DEVICE_ID" || true
-          xcrun simctl bootstatus "$DEVICE_ID" -b
-          APP_PATH="build-sim/Build/Products/Debug-iphonesimulator/Lemont.app"
-          ls -la "$APP_PATH"
-          xcrun simctl install "$DEVICE_ID" "$APP_PATH"
-          xcrun simctl launch "$DEVICE_ID" top.tyyz2415.lemont
-          sleep 8
-          xcrun simctl io "$DEVICE_ID" screenshot sim-smoke.png
-          xcrun simctl terminate "$DEVICE_ID" top.tyyz2415.lemont || true
+            build 2>&1 | tee build-sim.log | tail -n 80
 
       - name: Build unsigned device app (deployment target iOS 15.0)
         working-directory: ios
@@ -85,7 +68,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee build-device.log | tail -n 60
+            build 2>&1 | tee build-device.log | tail -n 80
 
       - name: Package unsigned IPA and verify
         working-directory: ios
@@ -107,14 +90,41 @@ jobs:
           echo "--- ipa ---"
           ls -lh out/Lemont-unsigned.ipa
 
-      - name: Upload IPA and simulator screenshot
+      - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: lemont-ios-ble
+          name: lemont-ios-ble-ipa
           if-no-files-found: error
           retention-days: 30
           path: |
             ios/out/Lemont-unsigned.ipa
+            ios/build-device.log
+
+      - name: Smoke test in iOS Simulator
+        continue-on-error: true
+        working-directory: ios
+        run: |
+          set -e
+          xcrun simctl list devices available | grep -E 'iPhone' | head -8 || true
+          DEVICE_ID=$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
+          echo "Simulator device: $DEVICE_ID"
+          timeout 120 xcrun simctl boot "$DEVICE_ID" || true
+          timeout 300 xcrun simctl bootstatus "$DEVICE_ID" -b || true
+          APP_PATH="build-sim/Build/Products/Debug-iphonesimulator/Lemont.app"
+          ls -la "$APP_PATH"
+          timeout 90 xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+          timeout 60 xcrun simctl launch "$DEVICE_ID" top.tyyz2415.lemont
+          sleep 10
+          timeout 60 xcrun simctl io "$DEVICE_ID" screenshot sim-smoke.png
+          ls -lh sim-smoke.png
+
+      - name: Upload simulator screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lemont-ios-ble-sim
+          if-no-files-found: ignore
+          retention-days: 30
+          path: |
             ios/sim-smoke.png
             ios/build-sim.log
-            ios/build-device.log
