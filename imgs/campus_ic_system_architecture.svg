@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1360 660" role="img" aria-label="全校IC系统架构：右侧IC卡包含S2/3、S4、S9；水控1、水控2位于S4、S9上方；S4、S9各有一进一出箭头指向水控圈存机，S2/3单向指向水控圈存机；IC管理处、消费卡机、消费圈存机、水控圈存机接入校园数据库；公网侧卓优向日葵服务器、云、用户依次向下">
+<title>全校IC系统架构</title>
+<desc>右侧大框为IC卡，分为S2/3、S4、S9。S2/3与IC管理处双向交互，并单向指向三个消费卡机；消费圈存机下移后以水平直线单向指向S2/3。S4、S9向上分别指向水控1、水控2；S4和S9各有一进一出箭头连到水控圈存机，S2/3单向进入水控圈存机。IC管理处、消费卡机、消费圈存机、水控圈存机通过内网总线连接校园数据库。校园数据库连接卓优向日葵服务器，服务器向下连接云，云向下连接用户；竖线右为内网、左为公网。</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="#898781" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <style>
+    .neutral { fill: #F1EFE8; stroke: #5F5E5A; }
+    .process { fill: #EEEDFE; stroke: #534AB7; }
+    .group { fill: #FAF9F5; stroke: #B5B1A8; stroke-dasharray: 4 4; }
+    .box { stroke-width: 0.5; }
+    .label { font-family: anthropic-sans, "Microsoft YaHei", "PingFang SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 16px; font-weight: 500; text-anchor: middle; dominant-baseline: central; }
+    .label.n { fill: #444443; }
+    .label.p { fill: #3C3489; }
+    .small { font-family: anthropic-sans, "Microsoft YaHei", "PingFang SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 13px; font-weight: 400; fill: #5F5E5A; text-anchor: middle; dominant-baseline: central; }
+    .caption { font-family: anthropic-sans, "Microsoft YaHei", "PingFang SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; font-weight: 500; fill: #444443; text-anchor: middle; dominant-baseline: central; }
+    .link { fill: none; stroke: #898781; stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: miter; }
+    .net { fill: none; stroke: #898781; stroke-width: 1.5; stroke-linecap: butt; stroke-linejoin: miter; stroke-opacity: 0.9; }
+    .boundary { fill: none; stroke: #898781; stroke-width: 1.5; }
+    .cloud { fill: #EEEDFE; stroke: #534AB7; stroke-width: 0.5; }
+  </style>
+</defs>
+
+<!-- 公网 / 内网分界 -->
+<line class="boundary" x1="300" y1="25" x2="300" y2="640"/>
+<text class="caption" x="150" y="28">公网</text>
+<text class="caption" x="360" y="28">内网</text>
+
+<!-- 公网侧：卓优向日葵在中间，云在左下，用户在更低 -->
+<g>
+  <rect class="box process" x="60" y="200" width="180" height="52"/>
+  <text class="label p" x="150" y="226">卓优向日葵服务器</text>
+  <path class="net" d="M150 252 V328"/>
+
+  <g transform="translate(32 -150)">
+    <path class="cloud" d="M52 560 C32 560 18 546 22 529 C26 512 44 502 60 508 C70 486 101 478 121 493 C137 476 169 479 179 504 C196 502 208 514 206 530 C218 541 213 558 196 564 C186 573 170 574 158 570 L61 570 C46 570 36 567 52 560 Z"/>
+    <text class="small" x="118" y="539">其他复杂网络</text>
+  </g>
+  <line class="net" x1="150" y1="424" x2="150" y2="500"/>
+
+  <rect class="box neutral" x="100" y="500" width="100" height="44"/>
+  <text class="label n" x="150" y="522">用户</text>
+</g>
+
+<!-- 校园数据库 -->
+<g>
+  <rect class="box process" x="330" y="200" width="170" height="52"/>
+  <text class="label p" x="415" y="226">校园数据库</text>
+  <!-- 数据库 -> 卓优向日葵服务器 -->
+  <line class="net" x1="330" y1="226" x2="240" y2="226"/>
+</g>
+
+<!-- 内网总线：数据库与四类设备 -->
+<g>
+  <line class="net" x1="500" y1="226" x2="550" y2="226"/>
+  <line class="net" x1="550" y1="64" x2="550" y2="590"/>
+  <line class="net" x1="550" y1="64" x2="900" y2="64"/>
+  <line class="net" x1="550" y1="220" x2="590" y2="220"/>
+  <line class="net" x1="550" y1="392" x2="600" y2="392"/>
+  <line class="net" x1="550" y1="590" x2="960" y2="590"/>
+</g>
+
+<!-- IC管理处 -->
+<g>
+  <rect class="box neutral" x="900" y="40" width="160" height="48"/>
+  <text class="label n" x="980" y="64">IC管理处</text>
+</g>
+
+<!-- 消费卡机：三个方框 + 省略号 -->
+<g>
+  <rect class="box group" x="590" y="120" width="220" height="180"/>
+  <rect class="box neutral" x="610" y="135" width="125" height="40"/>
+  <text class="caption" x="672.5" y="155">消费卡机</text>
+  <rect class="box neutral" x="610" y="185" width="125" height="40"/>
+  <text class="caption" x="672.5" y="205">消费卡机</text>
+  <rect class="box neutral" x="610" y="235" width="125" height="40"/>
+  <text class="caption" x="672.5" y="255">消费卡机</text>
+  <text class="caption" x="770" y="208" style="font-size:24px;fill:#5F5E5A">…</text>
+</g>
+
+<!-- 消费圈存机：下移，保持水平直线指向 S2/3 -->
+<g>
+  <rect class="box neutral" x="600" y="370" width="160" height="44"/>
+  <text class="label n" x="680" y="392">消费圈存机</text>
+</g>
+
+<!-- 右侧 IC 卡 -->
+<g>
+  <rect class="box process" x="920" y="220" width="360" height="180"/>
+  <line class="net" x1="1040" y1="220" x2="1040" y2="400"/>
+  <line class="net" x1="1160" y1="220" x2="1160" y2="400"/>
+  <text class="label p" x="980" y="310">S2/3</text>
+  <text class="label p" x="1100" y="310">S4</text>
+  <text class="label p" x="1220" y="310">S9</text>
+  <text class="label n" x="1316" y="310">IC 卡</text>
+</g>
+
+<!-- 水控1/水控2 在 S4/S9 上方 -->
+<g>
+  <rect class="box neutral" x="1060" y="90" width="80" height="80"/>
+  <text class="label n" x="1100" y="130">水控1</text>
+  <rect class="box neutral" x="1200" y="90" width="80" height="80"/>
+  <text class="label n" x="1240" y="130">水控2</text>
+  <path class="link" d="M1100 220 V170" marker-end="url(#arrow)"/>
+  <path class="link" d="M1240 220 V170" marker-end="url(#arrow)"/>
+</g>
+
+<!-- IC管理处 <-> S2/3 -->
+<g>
+  <line class="link" x1="970" y1="88" x2="970" y2="220" marker-end="url(#arrow)"/>
+  <line class="link" x1="990" y1="220" x2="990" y2="88" marker-end="url(#arrow)"/>
+</g>
+
+<!-- S2/3 -> 消费卡机（单向，横向） -->
+<path class="link" d="M920 250 H810" marker-end="url(#arrow)"/>
+
+<!-- 消费圈存机 -> S2/3（单向，水平直线） -->
+<path class="link" d="M760 392 H920" marker-end="url(#arrow)"/>
+
+<!-- 水控圈存机：S4、S9 各一进一出；S2/3 单向进入 -->
+<g>
+  <path class="link" d="M1070 400 V560" marker-end="url(#arrow)"/>
+  <path class="link" d="M1130 560 V400" marker-end="url(#arrow)"/>
+  <path class="link" d="M1190 400 V560" marker-end="url(#arrow)"/>
+  <path class="link" d="M1250 560 V400" marker-end="url(#arrow)"/>
+  <path class="link" d="M980 400 V560" marker-end="url(#arrow)"/>
+</g>
+
+<g>
+  <rect class="box neutral" x="960" y="560" width="320" height="60"/>
+  <text class="label n" x="1120" y="590">水控圈存机</text>
+</g>
+</svg>

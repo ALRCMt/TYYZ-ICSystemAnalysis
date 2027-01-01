@@ -1,29 +1,25 @@
-# Lemont iOS（BLE PN532）
+# Lemont（iOS 蓝牙IC卡 App）
 
-iPhone 自带 NFC 不支持 MIFARE Classic，所以 iOS 版只走 **BLE 蓝牙 PN532 读卡器**（PCR532 Pro 蓝牙版 / HM-10 / HC-08 等 BLE 串口）。界面复用 `web/`，读卡/写卡/密钥逻辑复用网页；iOS 原生只做 CoreBluetooth 串口桥（`BleManager.swift`）和 WKWebView 壳。
+只支持 **BLE 蓝牙 PN532 读卡器**（PCR532 Pro 蓝牙版 / HM-10 / HC-08 等 BLE 串口）  
+iPhone 自带 NFC 不支持 MIFARE Classic，因此未接入；界面复用 `web/`，构建时自动同步
 
-- 最低系统：**iOS 15.0**（二进制 `minOS 15.0`，arm64）
-- 当前版本：`1.0.1`（build 2）
-- App 名称：**Lemont**；Bundle ID：`top.tyyz2415.lemont`
-- 图标：用户提供的 `lemon-cut-favicon.svg` 黑线稿 + 柠檬黄底 `#F4D46F`（iOS 不允许透明底）。已按实际图形边界居中：内容最大边占画布 78%，左右/上下留边约 117/112px（1024 画布），不再偏心。
 
-<img src="../imgs/lemont-ios-icon.png" width="96" alt="iOS 图标">
+<img src="../imgs/lemont-ios-app.png" alt="Lemont" width="300px">
 
-<img src="../imgs/lemont-ios-app.png" width="260" alt="Lemont iOS 模拟器（iPhone 16 Pro / iOS 18.5）">
+## 使用
 
-## 已验证
+1. 读卡器开机；打开 App →「读卡」→ **连接蓝牙设备**，在列表选 PN532 蓝牙读卡器（BLE 串口版：HM-10 / HC-08 等）。
+2. 点 **读取卡片**，把卡放到读卡器上；读到后自动载入「写卡」页。
+3. 修改后先 **保存修改**，再 **写入到卡片**。
+4. 编辑页「载入 dump」使用系统文件选择器；「文件」App 里打开/分享 `.dump` 可选「用 Lemont 打开」。
 
-- GitHub Actions `macos-15-intel` + Xcode 16.4 + iOS 18.5 SDK；Release 真机包 `arm64-apple-ios15.0`，`LC_BUILD_VERSION minos 15.0`，`MinimumOSVersion 15.0`。
-- iPhone 16 Pro 模拟器（iOS 18.5 runtime）启动成功并截图；App 名称、蓝牙读卡器入口、底部导航正常。
-- Web 侧用低层 PN532 模拟验证了 iOS 桥完整流程：连接 → 读卡（含 S8/S9）→ 编辑保存 → 写 6 个扇区 → 断开；PN532 命令经 `IosBle` 转发。
-- 文件：编辑页「载入 dump」走原生 `UIDocumentPickerViewController`（不再依赖 WKWebView 的 `<input type=file>`）；在「文件」App 里打开/分享 `.dump` 会出现「用 Lemont 打开」（`CFBundleDocumentTypes` + 自定义 UTI `top.tyyz2415.lemont.dump`，`LSSupportsOpeningDocumentsInPlace`）。
-- **未做**：真实 iPhone + BLE PN532 读卡器实测（本机没有硬件）；iPhone 自带 NFC 无法读 M1，本版不走它。需要你用手机测连接、读卡和写卡。
+> `Lemont-unsigned.ipa` 未签名：用 Sideloadly / AltStore 自备 Apple ID 或证书签名安装，或 TrollStore 侧载（视 iOS 版本支持）。
 
 ## 构建
 
-`.github/workflows/ios.yml` 用 `macos-15-intel` 跑 CI：XcodeGen 生成工程 → 模拟器构建/启动截图 → 未签名真机包 → 打包 IPA。产物在 Actions 的 `lemont-ios-ble-ipa` / `lemont-ios-ble-sim` artifact。
-
-本地 macOS：
+- 最低 iOS 15.0（arm64）；当前版本 `1.0.1`（build 2），App 标签「Lemont」；
+- 构建在 GitHub Actions `.github/workflows/ios.yml`（`macos-15-intel`、Xcode 16.4、XcodeGen），产物为未签名 IPA；
+- 本地 macOS 需先 `brew install xcodegen`。
 
 ```bash
 brew install xcodegen
@@ -31,8 +27,10 @@ cd ios && xcodegen generate
 open Lemont.xcodeproj   # 选择开发团队后 Run
 ```
 
-## 安装与测试
+## 说明
 
-- CI 产物 `Lemont-unsigned.ipa` 未签名：用 Sideloadly / AltStore 用自己的 Apple ID 或证书签名安装；或 TrollStore 侧载（视 iOS 版本支持）。
-- 真机测试：iPhone iOS 15+ 打开蓝牙 → App 点「连接蓝牙设备」→ 在列表选 PN532 蓝牙读卡器 → 连接后点「读取卡片」→ 卡贴读卡器；写卡进「写卡」页，保存后「写入到卡片」。
-- 若连接失败，先确认读卡器是 BLE 串口版（HM-10/HC-08）而不是经典 SPP 蓝牙；App 会列出附近所有 BLE 设备。
+- App 只保留 BLE 蓝牙读卡器入口；只走 BLE 串口（HM-10 / HC-08 等），不含 USB OTG 和经典 SPP 蓝牙。
+- 写卡范围：S0、S1–3、S4、S8/S9、空闲扇区；尾块可选、S0 可选，逐块日志。
+- S4 / S8 / S9 尾块用 **KeyB** 写（KeyA 被拒会自动重试 KeyB）；S1–3 / S0 尾块用 KeyA。
+- 空白 CUID（全 FF、S8/S9 密钥已知）可整卡写：S0 UID 最后写，写完断电重放。非 FF 密钥的 CUID 需当前密钥；S0 目前只试 FF；普通卡 UID 不可写。
+- 真实 iPhone + BLE 读卡器读写仍需实机测试；CI 已验证编译、模拟器启动和 Web 模拟桥。

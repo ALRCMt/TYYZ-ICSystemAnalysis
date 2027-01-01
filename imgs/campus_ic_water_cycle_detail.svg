@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 700 460" role="img" aria-label="水卡圈存机局部放大：校园数据库到水卡圈存机用竖线；水卡圈存机到循环标志用横线；循环标志部分位于IC卡内，圈内两条横线箭头指向水控1和水控2">
+<title>水卡圈存机局部放大</title>
+<desc>校园数据库通过一条竖线连接下方水卡圈存机。水卡圈存机通过一条横线连接循环标志；循环标志跨在IC卡左边框上，部分位于IC卡内；从圈内引出两条水平箭头，分别指向水控1和水控2。</desc>
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="#898781" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <marker id="looparrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M2 1L8 5L2 9" fill="none" stroke="#0F6E56" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </marker>
+  <style>
+    .neutral { fill: #F1EFE8; stroke: #5F5E5A; }
+    .process { fill: #EEEDFE; stroke: #534AB7; }
+    .loop { fill: #E1F5EE; fill-opacity: 0.55; stroke: #0F6E56; stroke-width: 1.2; }
+    .box { stroke-width: 0.5; rx: 3; }
+    .label { font-family: anthropic-sans, "Microsoft YaHei", "PingFang SC", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 14px; font-weight: 500; text-anchor: middle; dominant-baseline: central; }
+    .label.n { fill: #444443; }
+    .label.p { fill: #3C3489; }
+    .link { fill: none; stroke: #898781; stroke-width: 1.4; stroke-linecap: butt; stroke-linejoin: miter; }
+    .net { fill: none; stroke: #898781; stroke-width: 1.4; stroke-linecap: butt; stroke-linejoin: miter; }
+  </style>
+</defs>
+
+<!-- 左上：校园数据库 -->
+<rect class="box process" x="60" y="70" width="130" height="44"/>
+<text class="label p" x="125" y="92">校园数据库</text>
+
+<!-- 向下竖线 -->
+<line class="net" x1="125" y1="114" x2="125" y2="234"/>
+
+<!-- 左下：水卡圈存机 -->
+<rect class="box neutral" x="60" y="234" width="130" height="44"/>
+<text class="label n" x="125" y="256">水卡圈存机</text>
+
+<!-- 向右横线：水卡圈存机 -> 循环标志左缘 -->
+<line class="net" x1="190" y1="260" x2="230" y2="260"/>
+
+<!-- 右侧 IC 卡 -->
+<rect class="box process" x="330" y="120" width="210" height="280"/>
+<text class="label p" x="435" y="145">IC 卡</text>
+
+<!-- 循环标志：部分跨入 IC 卡内 -->
+<g>
+  <circle class="loop" cx="300" cy="260" r="70"/>
+  <path class="link" style="stroke:#0F6E56" d="M 318 208 Q 360 225 356 255" marker-end="url(#looparrow)"/>
+  <path class="link" style="stroke:#0F6E56" d="M 282 312 Q 240 295 244 265" marker-end="url(#looparrow)"/>
+</g>
+
+<!-- 两条水平箭头：循环标志 -> 水控1 / 水控2 -->
+<line class="link" x1="345" y1="212" x2="580" y2="212" marker-end="url(#arrow)"/>
+<line class="link" x1="345" y1="312" x2="580" y2="312" marker-end="url(#arrow)"/>
+
+<!-- 水控1 / 水控2 -->
+<rect class="box neutral" x="580" y="190" width="90" height="44"/>
+<text class="label n" x="625" y="212">水控1</text>
+<rect class="box neutral" x="580" y="290" width="90" height="44"/>
+<text class="label n" x="625" y="312">水控2</text>
+</svg>
