@@ -21,6 +21,8 @@
     if(viewReader) viewReader.classList.toggle("hidden", id !== "reader");
     if(viewEdit) viewEdit.classList.toggle("hidden", id !== "edit");
     moveInk(tab);
+    // App 模式切换底部页签时回到顶部，避免停在上一页的滚动位置
+    if(document.documentElement.classList.contains("app-mode")) window.scrollTo(0, 0);
   }
 
   tabs.forEach(t => t.addEventListener("click", () => activate(t)));

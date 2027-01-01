@@ -1,4 +1,4 @@
-/* 串口交互：连接/读卡/诊断/停止 */
+/* 串口交互：连接/读卡/停止 */
 /* ================= 交互 ================= */
 let port = null, pn = null, busy = false, stopFlag = false, BUSY = false;
 
@@ -176,55 +176,6 @@ document.getElementById("btnReset").addEventListener("click", async () => {
   setConnState("未连接", "muted");
 });
 
-document.getElementById("btnDiag").addEventListener("click", async () => {
-  if(!("serial" in navigator)){ log("此浏览器不支持 Web Serial"); return; }
-  if(BUSY){ log("有操作正在进行，请稍等"); return; }
-  BUSY = true;
-  try{
-    await disconnect();
-    await forceReleaseAll();
-    let p;
-    try{ p = await pickPort(); }catch(e){ log("未选择端口"); return; }
-    log("诊断开始：波特率 × 唤醒方式（优先 0x55 唤醒 + SAMConfiguration，DTR/RTS=false）");
-    const bauds = [115200, 9600, 38400, 57600, 19200, 230400];
-    let best = null;
-    outer3:
-    for(const wake of [true, "slow", false]){
-      for(const b of bauds){
-        const raw = await probeRaw(p, b, {dtr:false, rts:false, wake:wake}, 500);
-        if(raw.length){
-          const hex = raw.map(x=>x.toString(16).toUpperCase().padStart(2,"0")).join(" ");
-          log(`有响应！baud=${b} wake=${wake} → ${hex.slice(0,200)}`);
-          best = {b:b, wake:wake};
-          break outer3;
-        }
-      }
-      log(`唤醒方式 ${wake}: 全部波特率无响应`);
-    }
-    if(!best) log("所有组合 0 字节。已自动发送唤醒 + SAMConfiguration；请拔插 USB 后重试，仍无响应再查 CH340 驱动 / 串口占用");
-    else log(`建议：baud=${best.b} wake=${best.wake}（连接会自动尝试）`);
-    try{ await p.close(); }catch(e){}
-    port = null; pn = null;
-    setConnState("未连接", "muted");
-  }catch(e){ log("诊断异常: " + e.message); }
-  finally{ BUSY = false; }
-});
-
-async function probeRaw(p, baud, opts, ms){
-  let inst = null; const raw = [];
-  try{
-    inst = await openPn(p, baud, opts);
-    for(let k=0;k<3;k++){ await inst.writeBytes(buildFrame([0x02])); await new Promise(r=>setTimeout(r,250)); }
-    const deadline = Date.now()+ms;
-    while(Date.now()<deadline){
-      const r = await inst._chunk(60);
-      if(r && r.value) for(const x of r.value) raw.push(x);
-    }
-  }catch(e){}
-  finally{ try{ if(inst) await inst.close(); }catch(e){} }
-  return raw;
-}
-
 document.getElementById("btnStop").addEventListener("click", () => { stopFlag = true; });
 
 document.getElementById("btnRead").addEventListener("click", async () => {
@@ -357,6 +308,12 @@ document.getElementById("btnRead").addEventListener("click", async () => {
       return;
     }
     if(!pn){
+      // 安卓 App 里没有 Web Serial；如果注入了外接读卡器桥，直接用它读卡并自动载入编辑页
+      const usbBtn = document.getElementById("btnUsbRead");
+      if(window.AndroidUsb && usbBtn && !usbBtn.classList.contains("hidden") && !usbBtn.disabled){
+        usbBtn.click();
+        return;
+      }
       if(typeof log === "function") log("请先在「读卡 / 解析」页连接读卡器");
       if(typeof edMsg === "function") edMsg("请先连接读卡器", "err");
       const readerTab = document.querySelector('.tab[data-tab="reader"]');

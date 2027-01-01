@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lemont · 校园卡工具</title>
+<link rel="icon" type="image/svg+xml" href="./lemon-cut-favicon.svg">
 <link rel="icon" type="image/x-icon" href="./favicon.ico">
 <link rel="shortcut icon" href="./favicon.ico">
-<link rel="stylesheet" href="css/style.css?v=20270101h">
+<link rel="stylesheet" href="css/style.css?v=20270101q">
+<link rel="stylesheet" href="css/app.css?v=20270101q">
+<script>if(window.AndroidNfc||window.AndroidUsb)document.documentElement.classList.add("app-mode");</script>
 </head>
 <body>
 <div class="app">
@@ -30,8 +33,14 @@
         </div>
       </div>
       <nav class="tabs" role="tablist" aria-label="工作模式">
-        <button class="tab is-active" type="button" role="tab" aria-selected="true" data-tab="reader">读卡 / 解析</button>
-        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="edit">写卡 / 编辑 dump</button>
+        <button class="tab is-active" type="button" role="tab" aria-selected="true" data-tab="reader">
+          <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/></svg></span>
+          <span class="tab-long">读卡 / 解析</span><span class="tab-short">读卡</span>
+        </button>
+        <button class="tab" type="button" role="tab" aria-selected="false" data-tab="edit">
+          <span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="M13.5 7.5l3 3"/></svg></span>
+          <span class="tab-long">写卡 / 编辑 dump</span><span class="tab-short">写卡</span>
+        </button>
         <span class="tab-ink" aria-hidden="true"></span>
       </nav>
     </div>
@@ -40,6 +49,7 @@
       <span class="top-divider"></span>
       <div class="conn"><span class="dot" id="connDot"></span><span id="connState">未连接</span></div>
     </div>
+    <div class="app-header-status" id="appHeaderStatus"><span class="dot" id="appHeaderDot"></span><span id="appHeaderStatusText">USB 未连接</span></div>
   </div>
 </header>
 
@@ -60,6 +70,48 @@
 
   <!-- ==================== 读卡 / 解析 ==================== -->
   <div id="tab-reader">
+
+    <!-- APP 模式：只保留两个读卡入口（USB 外接 / 手机 NFC） -->
+    <section class="app-reader" id="appReader" aria-label="读卡方式">
+      <div class="app-reader-head">
+        <h2>读卡方式</h2>
+        <span>USB 外接读卡器 · 手机 NFC</span>
+      </div>
+
+      <div class="app-card app-usb-card" id="appUsbCard">
+        <div class="app-card-top">
+          <span class="app-card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v7"/><path d="M8 6h8"/><path d="M9 10h6v4a3 3 0 0 1-3 3 3 3 0 0 1-3-3v-4Z"/><path d="M12 17v4"/><circle cx="12" cy="21" r="1"/></svg></span>
+          <div class="app-card-titles">
+            <h3>USB 外接读卡器</h3>
+            <p>PN532 · CH340 / CP2102 / FTDI · 可读可写</p>
+          </div>
+          <span class="app-pill" id="appUsbPill">未连接</span>
+        </div>
+        <div class="app-card-btns">
+          <button class="btn primary" id="btnUsbConnect" type="button">连接 USB 设备</button>
+          <button class="btn secondary hidden" id="btnUsbReadApp" type="button">读取卡片</button>
+          <button class="btn ghost hidden" id="btnUsbDisconnect" type="button">断开</button>
+        </div>
+        <div class="app-card-msg" id="usbMsg"></div>
+        <div class="app-card-foot">用 OTG 线连接读卡器；连接后可读卡，并在「写卡」页把修改写回实体卡。</div>
+      </div>
+
+      <div class="app-card app-nfc-card" id="appNfcCard">
+        <div class="app-card-top">
+          <span class="app-card-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8.5a8 8 0 0 1 12 0"/><path d="M8.5 11a4.5 4.5 0 0 1 7 0"/><path d="M11 13.5a1.8 1.8 0 0 1 2 0"/><path d="M5 17.5h14"/></svg></span>
+          <div class="app-card-titles">
+            <h3>手机 NFC</h3>
+            <p>手机自带感应 · 只读</p>
+          </div>
+          <span class="app-pill" id="appNfcPill">检测中</span>
+        </div>
+        <div class="app-card-btns">
+          <button class="btn secondary" id="btnNfcReadApp" type="button">手机 NFC 读卡</button>
+        </div>
+        <div class="app-card-msg" id="nfcMsg"></div>
+        <div class="app-card-foot">部分安卓机型支持 MIFARE Classic；读卡时把卡贴到手机 NFC 感应区。</div>
+      </div>
+    </section>
 
     <section class="cmdbar" aria-label="设备控制">
       <div class="cmd-group">
@@ -88,14 +140,20 @@
       <span class="vr" aria-hidden="true"></span>
       <div class="cmd-group push">
         <button class="btn ghost" id="btnReset" title="强制释放浏览器里所有已授权的串口">重置串口</button>
-        <button class="btn ghost" id="btnDiag">串口诊断</button>
         <button class="btn ghost hidden" id="btnNfcRead" title="使用手机自带 NFC 读卡（只读）">手机 NFC 读卡</button>
+        <button class="btn ghost hidden" id="btnUsbRead" title="使用 USB OTG 外接 PN532 读卡器读卡（只读，支持 CH340 / CP2102 / FTDI）">外接读卡器</button>
       </div>
     </section>
 
     <div class="dash">
       <div class="col-main">
-        <div id="result"></div>
+        <div id="result">
+          <div class="app-empty" id="appEmpty">
+            <span class="app-empty-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18M7 15h4"/></svg></span>
+            <strong>还没有读卡</strong>
+            <span>连接 USB 外接读卡器，或用手机 NFC 读卡</span>
+          </div>
+        </div>
       </div>
 
       <aside class="col-side" aria-label="密钥">
@@ -146,7 +204,7 @@
   </div>
 
   <!-- ==================== 写卡 / 编辑 dump ==================== -->
-  <div id="tab-edit" class="hidden">
+  <div id="tab-edit" class="hidden is-edit-empty">
 
     <section class="cmdbar" aria-label="载入与输出">
       <div class="cmd-group">
@@ -157,7 +215,7 @@
         <span class="file-state" id="editStatus">未载入</span>
       </div>
       <span class="vr" aria-hidden="true"></span>
-      <div class="cmd-group">
+      <div class="cmd-group filename-group">
         <label class="inline-field">输出文件名
           <input type="text" class="filename-input" id="e_filename" value="演示数据-张三_edited.dump" spellcheck="false">
         </label>
@@ -169,6 +227,12 @@
         <button class="btn primary" id="btnEditApply" type="button">保存修改</button>
       </div>
     </section>
+
+    <div class="app-edit-empty" id="appEditEmpty">
+      <span class="app-empty-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="M13.5 7.5l3 3"/></svg></span>
+      <strong>还没有可编辑的卡片</strong>
+      <span>先到「读卡」页读卡，或点上方「载入 dump」</span>
+    </div>
 
     <div class="edit-layout">
       <div class="edit-main">
@@ -212,8 +276,8 @@
             <div class="form-grid">
               <label class="field"><span>水控1 余额（元）</span><input type="text" id="e_w1" placeholder="0 ~ 655.35"></label>
               <label class="field"><span>水控2 余额（元）</span><input type="text" id="e_w2" placeholder="0 ~ 655.35"></label>
-              <label class="field"><span>水控2 交易次数 b4</span><input type="text" id="e_w2count"></label>
-              <label class="field"><span>水控2 写计数 b10（十进制）</span><input type="text" id="e_w2counter" placeholder="0 ~ 255，如 250"></label>
+              <label class="field"><span>水控2 交易次数 b4</span><input type="text" id="e_w2count" placeholder="0 ~ 255，超过按 255"></label>
+              <label class="field"><span>水控2 写计数 b10（十进制）</span><input type="text" id="e_w2counter" placeholder="0 ~ 255，超过按 255"></label>
             </div>
           </section>
 
@@ -230,12 +294,13 @@
         <div class="edit-note"><span class="mark">!</span><span>修改先保存在页面内；点「保存修改」后才生成新的 dump，原文件不会被覆盖。写入卡片会直接写入实体卡。</span></div>
 
         <section class="panel write-panel">
-          <div class="panel-head"><h2>写入卡片</h2><span class="panel-meta">需先连接读卡器</span></div>
+          <div class="panel-head"><h2>写入卡片</h2><span class="panel-meta" id="writePanelMeta">需先连接读卡器</span></div>
           <label class="field"><span>写入扇区</span><input type="text" id="wrSectors" value="1,2,3,4,8,9" placeholder="如 1-4,8,9"></label>
           <div class="write-checks">
             <label class="check"><input type="checkbox" id="wrTrailer">写入尾部区</label>
             <label class="check"><input type="checkbox" id="wrS0">写入 Sector 0（CUID）</label>
           </div>
+          <div class="app-write-hint" id="appWriteHint">写卡需要先在「读卡」页连接 USB 外接读卡器；手机 NFC 只读。</div>
           <div class="write-actions">
             <button class="btn secondary" id="btnWriteCard" type="button">写入到卡片</button>
             <span class="msg" id="writeMsg"></span>
@@ -259,18 +324,19 @@
 
 </div>
 
-<script src="js/core.js?v=20270101h"></script>
-<script src="js/reader-hex.js?v=20270101h"></script>
-<script src="js/pn532.js?v=20270101h"></script>
-<script src="js/app.js?v=20270101h"></script>
-<script src="js/android-nfc.js?v=20270101h"></script>
-<script src="js/editor.js?v=20270101h"></script>
-<script src="js/reader-export.js?v=20270101h"></script>
-<script src="js/writer.js?v=20270101h"></script>
-<script src="js/tabs.js?v=20270101h"></script>
-<script src="js/key-tool.js?v=20270101h"></script>
-<script src="js/ui.js?v=20270101h"></script>
-<script src="js/demo.js?v=20270101h"></script>
+<script src="js/core.js?v=20270101q"></script>
+<script src="js/reader-hex.js?v=20270101q"></script>
+<script src="js/pn532.js?v=20270101q"></script>
+<script src="js/app.js?v=20270101q"></script>
+<script src="js/android-nfc.js?v=20270101q"></script>
+<script src="js/android-usb.js?v=20270101q"></script>
+<script src="js/editor.js?v=20270101q"></script>
+<script src="js/reader-export.js?v=20270101q"></script>
+<script src="js/writer.js?v=20270101q"></script>
+<script src="js/tabs.js?v=20270101q"></script>
+<script src="js/key-tool.js?v=20270101q"></script>
+<script src="js/ui.js?v=20270101q"></script>
+<script src="js/demo.js?v=20270101q"></script>
 
 </body>
 </html>

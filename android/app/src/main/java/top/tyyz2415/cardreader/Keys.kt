@@ -8,6 +8,16 @@ object Keys {
         0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte()
     )
 
+    /** S9 KeyA = S8 KeyA ^ T1；KeyB = KeyA ^ T2（与网页/CLI 一致） */
+    val T1: ByteArray = byteArrayOf(0x00, 0x01, 0x20, 0x00, 0x00, 0x04)
+    val T2: ByteArray = byteArrayOf(0x60, 0x84.toByte(), 0x2D, 0x00, 0x00, 0x0C)
+
+    /** Sector 4 固定 KeyB（与网页 S4B 一致） */
+    val S4B: ByteArray = byteArrayOf(0xA2.toByte(), 0x02, 0x0B, 0xC0.toByte(), 0x71, 0x8D.toByte())
+
+    fun xor6(a: ByteArray, b: ByteArray): ByteArray =
+        ByteArray(6) { i -> (a[i].toInt() xor b[i].toInt()).toByte() }
+
     /** Sector 1-3 KeyA（= KeyB）= f(UID) */
     fun deriveS123(uid: ByteArray): ByteArray {
         require(uid.size >= 4) { "UID 至少 4 字节" }

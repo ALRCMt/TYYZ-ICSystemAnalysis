@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色启动主题：避免打开 App 时闪白，状态栏/导航栏与页面深色底一致 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0A0C0E</item>
+        <item name="android:colorBackground">#0A0C0E</item>
+        <item name="android:statusBarColor">#07090B</item>
+        <item name="android:navigationBarColor">#090C0E</item>
+    </style>
+</resources>

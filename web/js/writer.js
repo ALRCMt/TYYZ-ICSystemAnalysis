@@ -83,7 +83,71 @@
     return k;
   }
 
+  /* 安卓 App：写卡走 USB 外接读卡器桥（手机 NFC 只读） */
+  function writeCardAndroidUsb(){
+    if(!editBytes) return wmsg("请先载入 dump", "err");
+    if(BUSY) return wmsg("有操作正在进行", "err");
+    if(document.getElementById("btnEditDownload").disabled)
+      return wmsg("请先点「保存修改」", "err");
+    const connected = window.appUsbConnected
+      ? window.appUsbConnected()
+      : !!(window.AndroidUsb && window.AndroidUsb.isConnected && window.AndroidUsb.isConnected());
+    if(!connected) return wmsg("请先在「读卡」页连接 USB 设备", "err");
+    if(!window.AndroidUsb || !window.AndroidUsb.startWrite)
+      return wmsg("当前 App 不支持写卡", "err");
+
+    BUSY = true;
+    btn.disabled = true;
+    if(logEl) logEl.innerHTML = "";
+    wmsg("写入中…");
+    const k8in = document.getElementById("k8").value.replace(/[^0-9a-fA-F]/g, "");
+    const k9in = document.getElementById("k9").value.replace(/[^0-9a-fA-F]/g, "");
+    const payload = {
+      dump: toHexStr(editBytes),
+      sectors: document.getElementById("wrSectors").value,
+      writeTrailer: !!document.getElementById("wrTrailer").checked,
+      writeS0: !!document.getElementById("wrS0").checked,
+      k8: k8in,
+      k9: k9in
+    };
+    try{
+      window.AndroidUsb.startWrite(JSON.stringify(payload));
+    }catch(e){
+      BUSY = false;
+      btn.disabled = false;
+      wmsg("异常 · " + e.message, "err");
+      wlog("异常 · " + e.message, "err");
+    }
+  }
+
+  window.onAndroidUsbWriteResult = function(jsonStr){
+    let res;
+    try{ res = JSON.parse(jsonStr); }
+    catch(e){
+      BUSY = false;
+      btn.disabled = false;
+      wmsg("写卡结果解析失败", "err");
+      return;
+    }
+    (res.logs || []).forEach(l => wlog(l.t || "", l.c || ""));
+    if(res.error){
+      wmsg("异常 · " + res.error, "err");
+      wlog("异常 · " + res.error, "err");
+    }else{
+      const msg = res.message || ("结果 · 成功 " + (res.ok || 0) + " 个扇区，失败 " + (res.fail || 0));
+      wmsg(msg, res.fail ? "warn" : "ok");
+      wlog(msg, res.fail ? "warn" : "ok");
+    }
+    BUSY = false;
+    const connected = window.appUsbConnected
+      ? window.appUsbConnected()
+      : !!(window.AndroidUsb && window.AndroidUsb.isConnected && window.AndroidUsb.isConnected());
+    btn.disabled = !connected;
+    if(window.syncAndroidUsbWriteUi) window.syncAndroidUsbWriteUi();
+  };
+
   async function writeCard(){
+    if(window.AndroidUsb) return writeCardAndroidUsb();
     if(!editBytes) return wmsg("请先载入 dump", "err");
     if(!pn) return wmsg("请先连接读卡器", "err");
     if(BUSY) return wmsg("有操作正在进行", "err");
@@ -107,7 +171,7 @@
         const probe = await ensureCard();
         const cardUidTxt = Array.from(probe.uid || []).map(b => b.toString(16).toUpperCase().padStart(2,"0")).join(" ");
         if(cardUidTxt && cardUidTxt !== uidTxt){
-          wlog("提示 · 卡 UID " + cardUidTxt + " 与 dump 不一致，S1–4 密钥按 dump UID 推导，可能认证失败", "warn");
+          wlog("提示 · 卡 UID " + cardUidTxt + " 与 dump 不一致；先按 dump UID 推导密钥，失败后再试空白卡 FF", "warn");
         }
       }catch(e){ wlog("提示 · 未读到卡片，请把卡放到读卡器上", "warn"); }
       const hasW1 = dumpHasWater1(dump);
@@ -210,16 +274,26 @@
         // 数据块默认用 KeyB（S1–3 KeyB=KeyA、S4 KeyB 常量、S8/S9 KeyB=KeyA^T2）
         let attempt = await tryDataWith(keyB, "KeyB");
         let modeTxt = "KeyB";
+        let usedBlankFF = false;
         if(!attempt.auth){
           attempt = await tryDataWith(job.keyA, "KeyA");
           modeTxt = "KeyA";
         }
         if(!attempt.auth){
-          wlog("S" + job.s + " · 跳过：KeyB / KeyA 认证失败", "err");
+          // 空白 CUID：S1–4 出厂密钥是 FF，而不是按目标 UID 推导；
+          // 先按目标卡（当前 UID）的空白密钥认证，写完尾块后密钥才会变成 dump 里的值
+          const kFF = [0xFF,0xFF,0xFF,0xFF,0xFF,0xFF];
+          attempt = await tryDataWith(kFF, "KeyA");
+          modeTxt = "KeyA";
+          usedBlankFF = attempt.auth;
+          if(usedBlankFF) wlog("S" + job.s + " · 主密钥认证失败，改用空白卡默认 FF", "warn");
+        }
+        if(!attempt.auth){
+          wlog("S" + job.s + " · 跳过：KeyB / KeyA / FF 认证失败", "err");
           fail++;
           continue;
         }
-        wlog("S" + job.s + " · 认证 " + modeTxt + " 通过", "ok");
+        wlog("S" + job.s + " · 认证 " + modeTxt + " 通过" + (usedBlankFF ? "（空白卡 FF）" : ""), "ok");
 
         let results = attempt.results;
         let bad = results.filter(r => !r.ok);
@@ -246,19 +320,41 @@
         }
 
         if(writeTrailer){
-          const card = await ensureCard();
-          const tg = card.tg;
-          const authUid = Array.from(card.uid || uid);
-          let authMode = await authKeyA(pn, tg, base+3, job.keyA, authUid) ? "KeyA" : null;
-          if(!authMode && await authKeyB(pn, tg, base+3, keyB, authUid)) authMode = "KeyB";
-          if(!authMode){
-            wlog("S" + job.s + " · 尾块 B" + (base+3) + " 认证失败，跳过", "warn");
-          }else{
-            const data = Array.from(dump.slice((base+3)*16, (base+3)*16+16));
-            let r = null;
-            try{ r = await writeBlockEx(pn, tg, base+3, data); }catch(e){ r = { ok:false, status:-1 }; }
-            if(r.ok) wlog("S" + job.s + " · 尾块 B" + (base+3) + " 写入成功", "ok");
-            else wlog("S" + job.s + " · 尾块 B" + (base+3) + " 写入失败 status=" + (r.status >= 0 ? "0x" + r.status.toString(16).toUpperCase() : "异常") + "（可能被访问位锁定）", "warn");
+          // 注意：认证成功 ≠ 有写权限。
+          // S4 / S8 / S9 的访问位是 011（key-b）：KeyA 能认证，但写尾块会被卡拒绝，必须换 KeyB；
+          // 空白 CUID 的尾块密钥还是 FF，需要再回退到 FF KeyA。
+          const data = Array.from(dump.slice((base+3)*16, (base+3)*16+16));
+          const stTxt = s => s >= 0 ? "0x" + s.toString(16).toUpperCase() : "异常";
+          const kFF = [0xFF,0xFF,0xFF,0xFF,0xFF,0xFF];
+          const candidates = [
+            { key: job.keyA, keyB: false, label: "KeyA" },
+            { key: keyB, keyB: true, label: "KeyB" },
+            { key: kFF, keyB: false, label: "空白卡 FF" }
+          ];
+          let done = false, lastAuth = false, lastStatus = -1;
+          try{
+            for(const cand of candidates){
+              const card = await ensureCard();       // 每次尝试前重新寻卡：被拒后卡会回到空闲态
+              const tg = card.tg;
+              const authUid = Array.from(card.uid || uid);
+              const okAuth = cand.keyB
+                ? await authKeyB(pn, tg, base+3, cand.key, authUid)
+                : await authKeyA(pn, tg, base+3, cand.key, authUid);
+              if(!okAuth) continue;
+              lastAuth = true;
+              let r = null;
+              try{ r = await writeBlockEx(pn, tg, base+3, data); }catch(e){ r = { ok:false, status:-1 }; }
+              if(r.ok){ done = true; wlog("S" + job.s + " · 尾块 B" + (base+3) + " 写入成功（" + cand.label + "）", "ok"); break; }
+              lastStatus = r.status;
+              if(cand.label === "KeyA") wlog("S" + job.s + " · 尾块 KeyA 写入被拒，改用 KeyB 重试", "warn");
+              else if(cand.label === "KeyB") wlog("S" + job.s + " · 尾块 KeyB 写入被拒，尝试空白卡默认 FF", "warn");
+            }
+            if(!done){
+              if(lastAuth) wlog("S" + job.s + " · 尾块 B" + (base+3) + " 写入失败 status=" + stTxt(lastStatus) + "（KeyA/KeyB/FF 均被拒，可能访问位锁定）", "warn");
+              else wlog("S" + job.s + " · 尾块 B" + (base+3) + " 认证失败（KeyA/KeyB/FF），跳过", "warn");
+            }
+          }catch(e){
+            wlog("S" + job.s + " · 尾块 B" + (base+3) + " 写入异常：" + e.message, "warn");
           }
         }
 

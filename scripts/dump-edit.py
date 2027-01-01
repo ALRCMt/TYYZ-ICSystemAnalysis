@@ -17,13 +17,14 @@ dump-edit.py —— 直接修改 1024 字节 M1 dump 中的字段，自动重算
   # 模拟充值 100 元
   python dump-edit.py dumps/演示数据-张三.dump -o out.dump --topup 100
 
-  # 改卡面信息
-  python dump-edit.py in.dump -o out.dump --name 张三 --cardno 123456 --role 0x09 --date 2026-08-21
+  # 改卡面信息 / 最新办卡时间
+  python dump-edit.py in.dump -o out.dump --name 张三 --cardno 123456 --role 0x09 --date 2026-08-21 --newcard-time 2026-01
 
 所有金额单位：元（脚本内部换算成分/角）。
 """
 import argparse
 import datetime
+import re
 import sys
 
 try:
@@ -36,7 +37,7 @@ EXAMPLES = """常用示例：
   python scripts/dump-edit.py in.dump -o out.dump --water1 20 --water2 5
   python scripts/dump-edit.py in.dump -o out.dump --spend 3.0
   python scripts/dump-edit.py in.dump -o out.dump --topup 100
-  python scripts/dump-edit.py in.dump -o out.dump --name 李四 --cardno 654321
+  python scripts/dump-edit.py in.dump -o out.dump --name 李四 --cardno 654321 --newcard-time 2026-01
   python scripts/dump-edit.py in.dump -o out.dump --clear-sectors 2,3 --water2 655.35
 所有金额单位：元（脚本内部换算成分/角）。"""
 
@@ -88,7 +89,22 @@ def parse_time(s):
 
 def parse_date(s):
     dt = datetime.datetime.strptime(s.strip(), "%Y-%m-%d")
+    if not (2000 <= dt.year <= 2255):
+        raise ValueError("开卡日期年份需在 2000~2255 之间")
     return bytes([dt.year - 2000, dt.month, dt.day])
+
+
+def parse_year_month(s):
+    """'YYYY-MM' -> (年-2000, 月)，与网页「修改最新办卡时间」一致。"""
+    m = re.fullmatch(r"(\d{4})-(\d{1,2})", str(s).strip())
+    if not m:
+        raise ValueError("最新办卡时间格式应为 YYYY-MM（如 2026-01）")
+    y, mo = int(m.group(1)), int(m.group(2))
+    if not (2000 <= y <= 2255):
+        raise ValueError("最新办卡年份需在 2000~2255 之间")
+    if not (1 <= mo <= 12):
+        raise ValueError("最新办卡月份需在 01~12 之间")
+    return y - 2000, mo
 
 
 def name_to_bytes(name):
@@ -121,13 +137,13 @@ def set_water2(d, yuan, count=None, counter=None):
     b = bytearray(blk(d, 4, 0))
     b[2:4] = fen.to_bytes(2, "little")
     if count is not None:
-        if not 0 <= count <= 255:
-            raise ValueError("--water2-count 范围 0~255")
-        b[4] = count
+        if count < 0:
+            raise ValueError("--water2-count 不能为负")
+        b[4] = min(count, 255)          # 超过 255 自动按 255
     if counter is not None:
-        if not 0 <= counter <= 255:
-            raise ValueError("--water2-counter 范围 0~255")
-        b[10] = counter
+        if counter < 0:
+            raise ValueError("--water2-counter 不能为负")
+        b[10] = min(counter, 255)       # 超过 255 自动按 255
     # 余额 > 0 视为已使用卡（必须在算 b0 之前设置 b11）
     if fen > 0 and b[11] == 0:
         b[11] = 1
@@ -203,11 +219,14 @@ def set_wallet(d, balance_yuan=None, cash_yuan=None, day_yuan=None,
 
     rec = dict(recs[target])
     if balance_yuan is not None:
-        rec["balance"] = yuan_to_jiao(balance_yuan)
+        bal = yuan_to_jiao(balance_yuan)
+        if not 0 <= bal <= 0xFFFFFFFF:
+            raise ValueError("余额范围 0 ~ 429496729.5 元")
+        rec["balance"] = bal
     if cash_yuan is not None:
         cash = yuan_to_jiao(cash_yuan)
         if not 0 <= cash <= 0xFFFFFFFF:
-            raise ValueError("现金不能为负")
+            raise ValueError("现金范围 0 ~ 429496729.5 元")
         rec["cash"] = cash
     if day_yuan is not None:
         day = yuan_to_jiao(day_yuan)
@@ -217,6 +236,8 @@ def set_wallet(d, balance_yuan=None, cash_yuan=None, day_yuan=None,
     if time_str:
         rec["time"] = parse_time(time_str)
     if seq is not None:
+        if not 0 <= seq <= 0xFFFFFFFF:
+            raise ValueError("记录序号 B 范围 0 ~ 4294967295")
         rec["seq"] = seq
     write_wallet_record(d, target, rec)
     return rec, target
@@ -230,17 +251,23 @@ def apply_transaction(d, amount_yuan, topup=False, time_str=None):
     base = dict(recs[newest])
 
     delta = yuan_to_jiao(amount_yuan)
+    if delta < 0:
+        raise ValueError("消费/充值金额不能为负")
     if topup:
         base["balance"] += delta
+        if base["balance"] > 0xFFFFFFFF:
+            raise ValueError("充值后余额超出范围")
     else:
         base["balance"] -= delta
-    if base["balance"] < 0:
-        raise ValueError("余额不足，扣款后为负")
-    if not topup:
+        if base["balance"] < 0:
+            raise ValueError("余额不足，扣款后为负")
+        if base["day"] + delta > 0xFFFF:
+            raise ValueError("当日累计超过 6553.5 元")
         base["day"] += delta
     base["seq"] = max(recs[2]["seq"], recs[3]["seq"]) + 1
-    base["time"] = parse_time(time_str) if time_str else datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    base["time"] = base["time"] if isinstance(base["time"], (bytes, bytearray)) else parse_time(base["time"])
+    if base["seq"] > 0xFFFFFFFF:
+        raise ValueError("记录序号 B 超出范围")
+    base["time"] = parse_time(time_str) if time_str else parse_time(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     write_wallet_record(d, target, base)
     return base, target
 
@@ -277,6 +304,29 @@ def set_info(d, name=None, cardno=None, role=None, date=None):
     put_blk(d, 1, 1, b1)
 
 
+def new_card_time(d):
+    """最新办卡时间（Sector 2/3 的 B2 字节 7-8，优先当前最新记录所在扇区）；无效返回 None。"""
+    recs = wallet_records(d)
+    newest = 2 if recs[2]["seq"] > recs[3]["seq"] else 3
+    for sec in (newest, 5 - newest):
+        b2 = blk(d, sec, 2)
+        y, mo = b2[7], b2[8]
+        if y and 1 <= mo <= 12:
+            return 2000 + y, mo
+    return None
+
+
+def set_new_card_time(d, s):
+    """同时写 S2/S3 的 B2[7:9]（YY MM）并重算 B2[9] XOR；与网页一致。"""
+    y, mo = parse_year_month(s)
+    for sec in (2, 3):
+        b2 = bytearray(blk(d, sec, 2))
+        b2[7], b2[8] = y, mo
+        put_blk(d, sec, 2, b2)
+        fix_wallet_check(d, sec)
+    return y, mo
+
+
 # ---------------- 展示 ----------------
 
 def show(d):
@@ -291,7 +341,9 @@ def show(d):
     print(f"卡号/级别     : {cardno} / 0x{b0[4]:02X}")
     print(f"姓名          : {name}")
     print(f"开卡日期      : 20{b1[0]:02d}-{b1[1]:02d}-{b1[2]:02d}")
-    print(f"状态字节 S1B2[0]: 0x{b2[0]:02X}")
+    nc = new_card_time(d)
+    print(f"新办卡时间    : {nc[0]:04d}-{nc[1]:02d}" if nc else "新办卡时间    : —")
+    print(f"状态字节/卡类型: 0x{b2[0]:02X} / 0x{b0[0]:02X}")
 
     recs = wallet_records(d)
     for s in (2, 3):
@@ -310,7 +362,7 @@ def show(d):
     ok3 = w2[0] == _xor(w2[1:15])
     ok4 = w2[15] == ((~sum(w2[1:15])) & 0xFF)
     print(f"水控2 (S4B0)  : {fen/100:.2f} 元  校验 {'通过' if all([ok1,ok2,ok3,ok4]) else '失败'}"
-          f"  b10=0x{w2[10]:02X} b11=0x{w2[11]:02X} b13=0x{w2[13]:02X}")
+          f"  b4={w2[4]} b10={w2[10]} b11={w2[11]} b13={w2[13]}")
 
     w1 = blk(d, 9, 1)
     if w1[0:4] == bytes.fromhex("10AC0CAF"):
@@ -347,9 +399,9 @@ def main():
     g1 = ap.add_argument_group("水控")
     g1.add_argument("--water1", type=float, help="水控1 余额（元，0~655.35）")
     g1.add_argument("--water2", type=float, help="水控2 余额（元，0~655.35）")
-    g1.add_argument("--water2-count", type=int, help="水控2 交易次数 b4（0~255）")
-    g1.add_argument("--water2-counter", type=int, help="水控2 写计数 b10（0~255）")
-    g1.add_argument("--clear-sectors", help="清空指定扇区数据块（保留密钥区），如 2,3")
+    g1.add_argument("--water2-count", type=int, help="水控2 交易次数 b4（0~255，超过自动按 255）")
+    g1.add_argument("--water2-counter", type=int, help="水控2 写计数 b10（十进制 0~255，超过自动按 255）")
+    g1.add_argument("--clear-sectors", help="清空指定扇区数据块（保留密钥区），如 2,3；最后执行")
 
     g2 = ap.add_argument_group("消费钱包")
     g2.add_argument("--balance", type=float, help="余额（元）")
@@ -367,6 +419,8 @@ def main():
     g3.add_argument("--cardno", type=int, help="卡号（十进制）")
     g3.add_argument("--role", help="级别，如 9 或 0x09")
     g3.add_argument("--date", help='开卡日期 "YYYY-MM-DD"')
+    g3.add_argument("--newcard-time", metavar="YYYY-MM",
+                    help="最新办卡时间（写 S2/S3 的 B2 字节 7-8；如 2026-01）")
 
     # 不带任何参数运行时，直接显示用法
     if len(sys.argv) == 1:
@@ -383,10 +437,6 @@ def main():
 
     changed = []
     try:
-        if args.clear_sectors:
-            secs = [int(x) for x in str(args.clear_sectors).replace("，", ",").split(",") if x.strip() != ""]
-            clear_sectors(data, secs)
-            changed.append("清空扇区 " + ",".join(str(x) for x in secs))
         if args.water1 is not None:
             set_water1(data, args.water1)
             changed.append("水控1")
@@ -399,6 +449,9 @@ def main():
             changed.append("水控2")
         if args.spend is not None and args.topup is not None:
             raise ValueError("--spend 与 --topup 不能同时使用")
+        if (args.spend is not None or args.topup is not None) and any(
+                v is not None for v in (args.balance, args.cash, args.day, args.seq)):
+            raise ValueError("--spend / --topup 不能与 --balance / --cash / --day / --seq 同时使用")
         if args.spend is not None:
             apply_transaction(data, args.spend, topup=False, time_str=args.time)
             changed.append(f"消费 {args.spend} 元")
@@ -416,6 +469,14 @@ def main():
                      role=parse_role(args.role) if args.role is not None else None,
                      date=args.date)
             changed.append("卡面信息")
+        if args.newcard_time is not None:
+            set_new_card_time(data, args.newcard_time)
+            changed.append("最新办卡时间")
+        # 与网页一致：清空扇区作为最后动作，会覆盖同扇区前面写入的字段
+        if args.clear_sectors:
+            secs = [int(x) for x in re.split(r"[,，\s]+", str(args.clear_sectors).strip()) if x != ""]
+            clear_sectors(data, secs)
+            changed.append("清空扇区 " + ",".join(str(x) for x in secs))
     except ValueError as e:
         print(f"错误：{e}", file=sys.stderr)
         sys.exit(1)

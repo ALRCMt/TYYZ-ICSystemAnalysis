@@ -232,6 +232,10 @@ function edLoad(bytes, name){
   }
   editSourceName = name || "card.dump";
   document.getElementById("editStatus").textContent = "已载入：" + editSourceName;
+  const appEditEmpty = document.getElementById("appEditEmpty");
+  if(appEditEmpty) appEditEmpty.hidden = true;
+  const appEditTab = document.getElementById("tab-edit");
+  if(appEditTab) appEditTab.classList.remove("is-edit-empty");
   const baseName = String(editSourceName).replace(/\.(dump|bin|dat)$/i, "");
   document.getElementById("e_filename").value = baseName + "_edited.dump";
   document.getElementById("editForm").style.display = "";
@@ -277,17 +281,18 @@ function edApplyFormFields(d){
 
   const w2v = document.getElementById("e_w2").value.trim();
   if(w2v !== ""){
-    const cnt = document.getElementById("e_w2count").value.trim();
+    const cntRaw = document.getElementById("e_w2count").value.trim();
     const ctrRaw = document.getElementById("e_w2counter").value.trim();
-    let ctr = null;
+    let cnt = null, ctr = null;
+    if(cntRaw !== ""){
+      if(!/^\d+$/.test(cntRaw)) throw new Error("水控2 交易次数应为 0–255 的十进制整数");
+      cnt = Math.min(255, Number(cntRaw));
+    }
     if(ctrRaw !== ""){
       if(!/^\d+$/.test(ctrRaw)) throw new Error("水控2 写计数应为 0–255 的十进制整数");
-      ctr = Number(ctrRaw);
-      if(ctr > 255) throw new Error("水控2 写计数范围为 0–255");
+      ctr = Math.min(255, Number(ctrRaw));   // 超过 255 自动按 255
     }
-    edWater2(d, w2v,
-      cnt === "" ? null : parseInt(cnt,10),
-      ctr);
+    edWater2(d, w2v, cnt, ctr);
   }
 
   const recs = edWalletRecs(d);
@@ -437,6 +442,16 @@ if(editFormEl){
   editFormEl.addEventListener("change", scheduleAutoSync);
   editFormEl.addEventListener("input", ev => {
     if(ev.target && ev.target.matches("input,select,textarea")) scheduleAutoSync();
+  });
+}
+
+/* 水控2 的 b4 / b10 是单字节计数：输入超过 255 时直接回填 255 */
+for(const id of ["e_w2count", "e_w2counter"]){
+  const el = document.getElementById(id);
+  if(!el) continue;
+  el.addEventListener("input", () => {
+    const v = el.value.trim();
+    if(/^\d+$/.test(v) && Number(v) > 255) el.value = "255";
   });
 }
 

@@ -12,8 +12,8 @@ android {
         applicationId = "top.tyyz2415.cardreader"
         minSdk = 21
         targetSdk = 34
-        versionCode = 10
-        versionName = "1.0"
+        versionCode = 14
+        versionName = "1.4"
     }
 
     buildTypes {
@@ -30,6 +30,11 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+dependencies {
+    // USB OTG 外接读卡器：CH340 / CP2102 / FTDI 等 USB 串口
+    implementation("com.github.mik3y:usb-serial-for-android:3.7.0")
 }
 
 // 构建前把仓库里的整个 web 目录同步到 assets（index.html + css/js），保证网页只有一份源码

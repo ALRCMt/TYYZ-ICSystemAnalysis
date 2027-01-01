@@ -5,13 +5,14 @@
 
 ## 前言
 
-这么久，居然没有人分析研究一下TYYZ的校园卡系统？必须狠狠天下为公  
+这么久，居然没有人分析研究一下TYYZ的校园卡系统？  
+必须**天下为公**  
 
 作为兴趣，利用有限时间，我浅要收集了一下TYYZ校园卡IC系统的相关数据，得出了对**湖南桃源第一中学校园卡系统**的综合分析报告，另外，根据合理推测，部分内容对于**汉寿二中**也有参考价值
 
 由于个人信息获取渠道有限，该分析报告含有大量推测与逆向实验结果，肯定存在不准确或不完整之处，希望可以得到更多的信息补充，如果你有有价值的的信息或数据，请提issue或PR，帮助完善本报告，也希望更多贡献者参与分析研究  
 
-PDF格式研究报告：[TYYZ校园卡系统综合分析报告](./TYYZ-ICSystemReport_261206.pdf)
+PDF格式研究报告：[TYYZ校园卡系统综合分析报告261206](./TYYZ-ICSystemReport_261206.pdf)
 
 > 寻求项目接手人，本人对此项目的完整支持将截止 *2027年6月10日*
 
@@ -122,9 +123,12 @@ PDF格式研究报告：[TYYZ校园卡系统综合分析报告](./TYYZ-ICSystemR
 
 对于 **水控1-水控2-水卡圈存机** 之间莫名其妙的关系，详见[水控1-水控2-卡机 轴](#三水控1-水控2-卡机-轴)
 
-下面对每个分区进行详细介绍：
 
 ---
+
+读取IC卡信息后我们就可以看到16进制的扇区信息  
+下面我将对每个分区进行详细介绍（使用演示数据 `\dumps\演示数据-张某某.dump`）
+
 
 ### Sector 0 — 制造商 / UID
 
@@ -158,7 +162,7 @@ UID 校验，算法为四字节异或 `37⊕79⊕F9⊕69=DE`，对不上说明�
 **Key A** `FF FF FF FF FF FF`：  
 本扇区认证密钥 A，默认出厂全 FF，读写前必须用正确密钥认证  
 **Access Bits** `FF 07 80`： 
-3 字节访问条件，控制本扇区 4 个块的读、写、加减值权限，以及 KeyA/KeyB/Access 自身能否被改。内部按 NXP 规则存放“正码+反码”，校验失败会导致整扇区永久锁死。FF 07 80 是运输/默认配置（KeyA 可操作数据与 Trailer 等） 
+3 字节访问条件，控制本扇区 4 个块的读、写、加减值权限，以及 KeyA/KeyB/Access 自身能否被改。内部按 NXP 规则存放“正码+反码”，校验失败会导致整扇区永久锁死。FF 07 80 是运输/默认配置（KeyA 可操作数据与 Trailer 等）  
 **GPB** `69`：  
 通用字节，规范不规定用途，很多卡固定写 69  
 **Key B** `FF FF FF FF FF FF`：  
@@ -264,7 +268,7 @@ Block 9: 1A 09 1E 16 14 08 00 00 00 01 C5 00 00 00 00 00
          0-5=时间戳  6-8=填充  9-10=当日累计(角)  11-15=填充
 
 Block10: 0A 01 01 00 00 00 00 1A 01 3D 00 00 00 00 00 00
-         固定头(7B) + 开卡年月(YY MM) + XOR 校验(B10[9])
+         0-6=固定头  7-8=开卡年月(YY MM)   9= XOR校验
 
 Block11: 62 FA DD 83 5F BE FF 07 80 69 62 FA DD 83 5F BE
          密钥组甲（同 Sector 1）
@@ -280,12 +284,11 @@ Block11: 62 FA DD 83 5F BE FF 07 80 69 62 FA DD 83 5F BE
 **时间戳** `1A 09 1E 16 14 08`:   
 逐字节十进制，年 = 值 + 2000　。本例 = 2026-09-30 22:20:08   
 **当日累计消费** `01 C5` ：  
-大端，单位 **角**，**跨天清零**，清零机制暂不清楚，大概率每天限制消费150就是依靠这里实现。本例 = **45.3 元** 
-**Block 10**：  
-前 7 字节固定 `0A 01 01 00 00 00 00`；  
-字节 7-8 是**开卡/启用年月**（界面显示为「新办卡时间」；`1A 01`=2026-01、`1A 0B`=2026-11、`18 08`=2024-08）；   
-字节 9 是 **XOR 校验**：  
+大端，单位 **角**，**跨天清零**，清零机制暂不清楚，每天限制消费150应该就是依靠这里实现。本例 = **45.3 元**   
+**固定头** `0A 01 01 00 00 00 00`：交易中这部分不变   
+**办卡/启用年月** `1A 01`：这是新办卡时间，本例=2026-01  
 
+**XOR 校验**：校验内容如下  
 ```
 B10[9] = XOR(B8 全部 16 字节 + B9 全部 16 字节 + B10 前 9 字节)
 ```
@@ -567,9 +570,9 @@ Trailer: FF FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF
 
 
  水控1有关报错码如下
- | Er-0b | Er-22 | Er-20 |  Er-FF | Er-05
- |--- | --- | --- | --- | --- | 
- | 金额为0 | 非法数据 | S9扇区不可写 |  读取错误 | S8扇区错误 | 
+ | Er-0b | Er-22 | Er-20 |  Er-FF | Er-05 | Er - 6c|
+ |--- | --- | --- | --- | --- | --- |
+ | 金额为0 | 非法数据 | S9扇区不可写 |  读取错误 | S8扇区错误 | - |
 
 ---
 
@@ -1025,12 +1028,17 @@ python scripts/dump-edit.py in.dump -o out.dump --balance 300 --cash 0.5 --day 1
 python scripts/dump-edit.py in.dump -o out.dump --spend 3.0
 python scripts/dump-edit.py in.dump -o out.dump --topup 100
 
-# 改卡面信息 / 清空扇区
+# 改卡面信息 / 最新办卡时间 / 清空扇区
 python scripts/dump-edit.py in.dump -o out.dump --name 李四 --cardno 654321 --role 0x0A --date 2026-09-01
+python scripts/dump-edit.py in.dump -o out.dump --newcard-time 2026-01
 python scripts/dump-edit.py in.dump -o out.dump --clear-sectors 2,3
 ```
 
-自动重算水控2 校验（b0/b1/b5/b15）、水控1 的 CRC 与 B37/B38 镜像、水控2 的 B16/B18 镜像，不需要手工算字节；不带参数运行会显示完整用法。
+- `--newcard-time YYYY-MM`：改“最新办卡时间”，同时写 Sector 2 / 3 的 B2 字节 7–8 并重算 B2[9]；`--show` 会显示新办卡时间/卡类型，水控2 计数按十进制显示（`b4/b10/b11/b13`）。
+- `--clear-sectors` 最后执行；与同扇区的其它字段同时指定时会被清空（和网页保存顺序一致）。
+- `--spend/--topup` 不能与 `--balance/--cash/--day/--seq` 同时用；金额/序号/日期等有范围校验，避免溢出。
+- `--water2-count` / `--water2-counter` 超过 255 自动按 255（网页输入框同样会回填 255）；负数报错。
+- 自动重算水控2 校验（b0/b1/b5/b15）、水控1 的 CRC 与 B37/B38 镜像、水控2 的 B16/B18 镜像，不需要手工算字节；不带参数运行会显示完整用法。
 
 ---
 
@@ -1043,10 +1051,8 @@ python scripts/dump-edit.py in.dump -o out.dump --clear-sectors 2,3
 详细介绍见 [Lemont · 读卡 / dump 工具](web/README.md)
 
 
-
-
 读卡需要 USB PN532 读卡器，并在桌面浏览器中使用  
-安卓手机请使用APP（只能读卡）：[Lemont](https://github.com/ALRCMt/TYYZ-ICSystemAnalysis/releases) ，  
+安卓手机请使用 APP（手机 NFC 只读；USB OTG 外接 PN532 可读可写）：[Lemont](https://github.com/ALRCMt/TYYZ-ICSystemAnalysis/releases) ，  
 [Lemont应用详细介绍](android/README.md)
 
 ---
