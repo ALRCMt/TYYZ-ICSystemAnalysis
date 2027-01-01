@@ -88,7 +88,6 @@ GET http://hntyyzpay.daoshaoshan.com/ashx/getServiceCharge.ashx?ubyid=XXXXX&page
 1. **全校学生消费/圈存/充值数据可按 ubyid 遍历**；
 2. 充值订单直接带**姓名 + 卡号 + 订单号 + 金额**；
 3. 接口走 HTTP，同一网络可嗅探；再结合“openid 即账号”的登录模型，拿到 openid 就能接管家长端；
-4. 数据量足够做学生画像、消费轨迹、家庭充值习惯分析
 
 
 ## 根因
