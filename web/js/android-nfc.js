@@ -25,8 +25,11 @@ window.onAndroidNfcResult = function(jsonStr){
   const r = parseCard(Array.from(bytes));
   render(document.getElementById("result"), r);
   lastReadDump = new Uint8Array(bytes);
-    if(typeof renderReaderHex === "function") renderReaderHex();
-  document.getElementById("btnEditFromCard").disabled = false;
+  if(typeof renderReaderHex === "function") renderReaderHex();
+  try{
+    if(typeof edLoad === "function") edLoad(new Uint8Array(bytes), "手机NFC.dump");
+    if(typeof edMsg === "function") edMsg("已读取手机 NFC，卡片已载入编辑页");
+  }catch(e){ log("载入编辑页失败：" + e.message); }
   log("手机 NFC 读取完成：UID=" + toHex(Array.from(bytes.slice(0,4))) + "，读到 " + (res.readCount || 0) + " 块");
   (res.errors || []).forEach(x => log("  " + x));
   btnNfcRead.disabled = false;

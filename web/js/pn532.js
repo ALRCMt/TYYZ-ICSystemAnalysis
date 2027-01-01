@@ -1,10 +1,17 @@
 /* PN532 串口协议（Web Serial） */
 /* ================= PN532 + Web Serial ================= */
 const logEl = document.getElementById("log");
+const logPreviewEl = document.getElementById("logPreview");
+const logRecent = [];
 function log(msg){
   const t = new Date().toLocaleTimeString();
-  logEl.textContent += `[${t}] ${msg}\n`;
-  logEl.scrollTop = logEl.scrollHeight;
+  if(logEl){
+    logEl.textContent += `[${t}] ${msg}\n`;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  logRecent.push(String(msg));
+  if(logRecent.length > 2) logRecent.shift();
+  if(logPreviewEl) logPreviewEl.textContent = logRecent.join("  /  ");
 }
 
 function buildFrame(cmd){
@@ -77,16 +84,45 @@ class Pn532 {
   }
 }
 
+/* PN532 的 UART 首次上电处于 LowVBat：只发 0x55 唤醒还不够；
+ * libnfc 的做法是发 16 字节唤醒前导（55 55 + 14×00），再发 SAMConfiguration(mode=normal)，
+ * 芯片才会退出低功耗进入正常模式。这就是“第一次插上电脑网页死活连不上、跑过 nfc-list 后才行”的根因。 */
 async function hardReset(p){
-  const wake = [0x55,0x55,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
-  await p.writeBytes(wake);
-  await new Promise(r=>setTimeout(r,150));
-  await p.drain(150);
+  const wake = new Uint8Array(16); wake[0] = 0x55; wake[1] = 0x55;
+  for(let k = 0; k < 2; k++){
+    try{
+      // 关键：唤醒前导和 SAMConfiguration 必须紧挨着发（libnfc/dotnet 都是连续写或拼成一包）。
+      // 中间多等几十毫秒，处于 LowVBat 的 PN532 就会错过唤醒窗口，表现为只唤醒不响应。
+      const sam = buildFrame([0x14, 0x01]);   // SAMConfiguration: normal mode
+      const buf = new Uint8Array(wake.length + sam.length);
+      buf.set(wake, 0); buf.set(sam, wake.length);
+      await p.writeBytes(buf);
+      const deadline = Date.now() + 1000;
+      while(Date.now() < deadline){
+        const f = await p.readFrame(Math.max(40, deadline - Date.now()));
+        if(f.ack) continue;
+        if(f.cmd === 0x15){
+          if(typeof log === "function") log("PN532 唤醒成功（0x55 唤醒 + SAMConfiguration）");
+          return true;
+        }
+      }
+      throw new Error("SAM 无响应");
+    }catch(e){
+      try{ await p.drain(80); }catch(_){}
+      await new Promise(r => setTimeout(r, 80));
+    }
+  }
+  if(typeof log === "function") log("PN532 唤醒 + SAMConfiguration 无应答，继续尝试读取固件…");
+  return false;
 }
 async function slowWake(p){
-  const seq = [0x55,0x55,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
+  const seq = new Uint8Array(16); seq[0] = 0x55; seq[1] = 0x55;
   for(const b of seq){ await p.writeBytes([b]); await new Promise(r=>setTimeout(r,2)); }
-  await new Promise(r=>setTimeout(r,200));
+  await new Promise(r=>setTimeout(r,120));
+  try{
+    await p.cmd([0x14, 0x01], 900);
+    if(typeof log === "function") log("PN532 慢唤醒 + SAMConfiguration 成功");
+  }catch(e){}
 }
 
 /* 打开串口（带 DTR/RTS、唤醒方式） */
@@ -105,9 +141,16 @@ async function openPn(p, baud, opts){
   if(p.setSignals){
     try{ await p.setSignals({ dataTerminalReady: !!opts.dtr, requestToSend: !!opts.rts }); }catch(e){}
   }
-  await new Promise(r=>setTimeout(r, 450));
-  if(opts.wake === "slow") await slowWake(inst);
-  else if(opts.wake) await hardReset(inst);
+  if(opts.wake === "slow"){
+    await new Promise(r=>setTimeout(r, 120));
+    await slowWake(inst);
+  }else if(opts.wake){
+    // 首次插入的 LowVBat 唤醒要尽快发，不能先等 450ms
+    await new Promise(r=>setTimeout(r, 40));
+    await hardReset(inst);
+  }else{
+    await new Promise(r=>setTimeout(r, 450));
+  }
   return inst;
 }
 

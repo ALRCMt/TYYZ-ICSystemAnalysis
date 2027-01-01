@@ -83,22 +83,21 @@ async function connectPort(p){
   }
 
   let ok = false;
+  // PN532 首次上电处于 LowVBat：优先走 libnfc 的 0x55 唤醒 + SAMConfiguration；
+  // DTR/RTS 先保持 false/false（libnfc 默认），失败再逐步尝试其它组合。
+  const sigs = [
+    {dtr:false, rts:false},
+    {dtr:true,  rts:true},
+    {dtr:true,  rts:false},
+    {dtr:false, rts:true},
+  ];
   outer1:
-  for(const wake of [false, true, "slow"]){
-    for(const b of bauds){
-      if(await attempt(b, {dtr:true, rts:true}, wake)){ ok = true; break outer1; }
-    }
-    log(`唤醒方式 ${wake}: 未成功`);
-  }
-  if(!ok){
-    const sigs = [{dtr:true,rts:false},{dtr:false,rts:true},{dtr:false,rts:false}];
-    outer2:
-    for(const sig of sigs){
-      for(const b of [115200, 9600]){
-        for(const wake of [false, true]){
-          if(await attempt(b, sig, wake)){ ok = true; break outer2; }
-        }
+  for(const sig of sigs){
+    for(const wake of [true, "slow", false]){
+      for(const b of bauds){
+        if(await attempt(b, sig, wake)){ ok = true; break outer1; }
       }
+      log(`DTR=${sig.dtr} RTS=${sig.rts} 唤醒=${wake}: 未成功`);
     }
   }
 
@@ -107,7 +106,7 @@ async function connectPort(p){
   setConnState("连接失败", "err");
   try{ await p.close(); }catch(e){}
   port = null; pn = null;
-  log("所有组合无响应。可先运行 C:\\工具Tools\\PCR532\\nfc-bin\\nfc-list.exe 复位读卡器，再回来连接");
+  log("所有组合无响应。已自动发送 0x55 唤醒 + SAMConfiguration；请确认读卡器已插好，或拔插 USB 后重试（不需要 PCR532 / nfc-list）");
   return false;
 }
 
@@ -186,13 +185,13 @@ document.getElementById("btnDiag").addEventListener("click", async () => {
     await forceReleaseAll();
     let p;
     try{ p = await pickPort(); }catch(e){ log("未选择端口"); return; }
-    log("诊断开始：波特率 × 唤醒方式（DTR/RTS 全 True）");
+    log("诊断开始：波特率 × 唤醒方式（优先 0x55 唤醒 + SAMConfiguration，DTR/RTS=false）");
     const bauds = [115200, 9600, 38400, 57600, 19200, 230400];
     let best = null;
     outer3:
-    for(const wake of [false, true, "slow"]){
+    for(const wake of [true, "slow", false]){
       for(const b of bauds){
-        const raw = await probeRaw(p, b, {dtr:true, rts:true, wake:wake}, 500);
+        const raw = await probeRaw(p, b, {dtr:false, rts:false, wake:wake}, 500);
         if(raw.length){
           const hex = raw.map(x=>x.toString(16).toUpperCase().padStart(2,"0")).join(" ");
           log(`有响应！baud=${b} wake=${wake} → ${hex.slice(0,200)}`);
@@ -202,7 +201,7 @@ document.getElementById("btnDiag").addEventListener("click", async () => {
       }
       log(`唤醒方式 ${wake}: 全部波特率无响应`);
     }
-    if(!best) log("所有组合 0 字节。先跑 nfc-bin\\nfc-list.exe 复位读卡器；若它也失败，需断电重试");
+    if(!best) log("所有组合 0 字节。已自动发送唤醒 + SAMConfiguration；请拔插 USB 后重试，仍无响应再查 CH340 驱动 / 串口占用");
     else log(`建议：baud=${best.b} wake=${best.wake}（连接会自动尝试）`);
     try{ await p.close(); }catch(e){}
     port = null; pn = null;
@@ -240,7 +239,11 @@ document.getElementById("btnRead").addEventListener("click", async () => {
       if(card) break;
       await new Promise(r=>setTimeout(r,250));
     }
-    if(!card){ log("未找到卡片"); return; }
+    if(!card){
+      log("未找到卡片");
+      if(typeof edMsg === "function") edMsg("读卡失败：未找到卡片", "err");
+      return;
+    }
     log("发现卡片 UID=" + toHex(card.uid) + " SAK=" + (card.sak||0).toString(16).toUpperCase());
 
     const uid = card.uid;
@@ -330,13 +333,43 @@ document.getElementById("btnRead").addEventListener("click", async () => {
     render(document.getElementById("result"), r);
     lastReadDump = new Uint8Array(dump);
     if(typeof renderReaderHex === "function") renderReaderHex();
-    document.getElementById("btnEditFromCard").disabled = false;
-    log("完成（已保存到「编辑 dump」页可直接载入）");
+    try{
+      if(typeof edLoad === "function") edLoad(new Uint8Array(dump), "读卡器.dump");
+      if(typeof edMsg === "function") edMsg("已读取卡片，可继续编辑");
+    }catch(e){ log("载入编辑页失败: " + e.message); }
+    log("完成（已载入「写卡 / 编辑 dump」页）");
   }catch(e){
     log("读取失败: " + e.message);
+    if(typeof edMsg === "function") edMsg("读卡失败：" + e.message, "err");
   }finally{
     busy = false; btn.disabled = false;
     document.getElementById("btnStop").disabled = true;
   }
 });
+
+/* 编辑页的「读卡」：已连接时直接复用读卡流程；未连接则切到读卡页去连接 */
+(function(){
+  const editReadBtn = document.getElementById("btnEditRead");
+  if(!editReadBtn) return;
+  editReadBtn.addEventListener("click", () => {
+    if(busy){
+      if(typeof edMsg === "function") edMsg("正在读卡，请稍候");
+      return;
+    }
+    if(!pn){
+      if(typeof log === "function") log("请先在「读卡 / 解析」页连接读卡器");
+      if(typeof edMsg === "function") edMsg("请先连接读卡器", "err");
+      const readerTab = document.querySelector('.tab[data-tab="reader"]');
+      if(readerTab) readerTab.click();
+      return;
+    }
+    const readBtn = document.getElementById("btnRead");
+    if(!readBtn || readBtn.disabled){
+      if(typeof edMsg === "function") edMsg("读卡器忙，请稍候");
+      return;
+    }
+    if(typeof edMsg === "function") edMsg("读卡中…");
+    readBtn.click();
+  });
+})();
 

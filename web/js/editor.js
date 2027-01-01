@@ -132,6 +132,24 @@ function edDateBytes(str){
   if(!m) throw new Error("日期格式应为 YYYY-MM-DD");
   return [Number(m[1]) - 2000, +m[2], +m[3]];
 }
+function edNewCardBytes(str){
+  const m = String(str).trim().match(/^(\d{4})-(\d{1,2})$/);
+  if(!m) throw new Error("新办卡时间格式应为 YYYY-MM（如 2026-01）");
+  const y = Number(m[1]) - 2000, mo = +m[2];
+  if(y < 0 || y > 255) throw new Error("新办卡年份超出范围");
+  if(mo < 1 || mo > 12) throw new Error("新办卡月份应为 01–12");
+  return [y, mo];
+}
+/* 新办卡时间 = Sector 2 / 3 的 B2 字节 7-8（YY MM）；改一处同步两个记录扇区并重算 B2[9] */
+function edSetNewCardTime(d, str){
+  const [y, mo] = edNewCardBytes(str);
+  for(const s of [2, 3]){
+    const b2 = Array.from(edBlk(d, s, 2));
+    b2[7] = y; b2[8] = mo;
+    edPut(d, s, 2, new Uint8Array(b2));
+    edFixWalletCheck(d, s);
+  }
+}
 
 function edSetInfo(d, name, cardno, role, dateStr){
   const b0 = Array.from(edBlk(d,1,0));
@@ -196,6 +214,7 @@ function edFillTrailerKeys(bytes, k8, k9){
 /* ---- 载入 / 填写表单 ---- */
 function edLoad(bytes, name){
   if(bytes.length < 1024) throw new Error("需要 1024 字节，当前 " + bytes.length);
+  clearTimeout(autoSyncTimer); autoSyncTimer = null;
   const k8in = document.getElementById("k8").value.replace(/[^0-9a-fA-F]/g, "");
   const k9in = document.getElementById("k9").value.replace(/[^0-9a-fA-F]/g, "");
   let k8 = k8in.length === 12 ? fromHex(k8in) : null;
@@ -216,7 +235,8 @@ function edLoad(bytes, name){
   const baseName = String(editSourceName).replace(/\.(dump|bin|dat)$/i, "");
   document.getElementById("e_filename").value = baseName + "_edited.dump";
   document.getElementById("editForm").style.display = "";
-  document.getElementById("editHex").value = "";
+  const editHexEl = document.getElementById("editHex");
+  if(editHexEl) editHexEl.value = "";
   edFillForm(parseCard(Array.from(editBase)));
   document.getElementById("btnEditDownload").disabled = true;
   edMsg("");
@@ -231,7 +251,7 @@ function edFillForm(r){
   setV("e_w1", r.w1 ? (r.w1.balance/100).toFixed(2) : "");
   setV("e_w2", (r.w2.balance/100).toFixed(2));
   setV("e_w2count", r.w2.b4);
-  setV("e_w2counter", r.w2.b10.toString(16).toUpperCase().padStart(2,"0"));
+  setV("e_w2counter", r.w2.b10);
   setV("e_clear", "");
   setV("e_spend", "");
   setV("e_topup", "");
@@ -244,6 +264,7 @@ function edFillForm(r){
   setV("e_cardno", r.info.cardno);
   setV("e_role", "0x" + r.info.role.toString(16).toUpperCase().padStart(2,"0"));
   setV("e_date", r.info.openDate);
+  setV("e_newcard", r.info.newCard || "");
   document.getElementById("e_sector").value = "older";
 }
 
@@ -257,10 +278,16 @@ function edApplyFormFields(d){
   const w2v = document.getElementById("e_w2").value.trim();
   if(w2v !== ""){
     const cnt = document.getElementById("e_w2count").value.trim();
-    const ctr = document.getElementById("e_w2counter").value.trim();
+    const ctrRaw = document.getElementById("e_w2counter").value.trim();
+    let ctr = null;
+    if(ctrRaw !== ""){
+      if(!/^\d+$/.test(ctrRaw)) throw new Error("水控2 写计数应为 0–255 的十进制整数");
+      ctr = Number(ctrRaw);
+      if(ctr > 255) throw new Error("水控2 写计数范围为 0–255");
+    }
     edWater2(d, w2v,
       cnt === "" ? null : parseInt(cnt,10),
-      ctr === "" ? null : parseInt(ctr,16));
+      ctr);
   }
 
   const recs = edWalletRecs(d);
@@ -291,6 +318,8 @@ function edApplyFormFields(d){
       role === "" ? null : Number(role.toLowerCase().startsWith("0x") ? parseInt(role,16) : parseInt(role,10)),
       datev || null);
   }
+  const newcardv = document.getElementById("e_newcard").value.trim();
+  if(newcardv !== "") edSetNewCardTime(d, newcardv);
 }
 
 /* 基于初始 dump 重建预览：初始数据 → 表单字段 → 十六进制块覆盖 */
@@ -340,6 +369,8 @@ function edApplyActions(d){
 
 function edApply(silent){
   if(!editBytes){ if(!silent) edMsg("请先载入 dump", "err"); return; }
+  // 保存前先取消尚未执行的输入同步定时器，避免 blur/change 在保存后又把状态标回“未保存”
+  if(!silent){ clearTimeout(autoSyncTimer); autoSyncTimer = null; }
   try{
     let d = edRebuildPreview();
 
@@ -378,18 +409,6 @@ document.getElementById("editFile").addEventListener("change", async ev => {
     edLoad(buf, f.name);
   }catch(e){ edMsg("载入失败：" + e.message, "err"); }
   ev.target.value = "";
-});
-
-document.getElementById("btnEditLoadHex").addEventListener("click", () => {
-  try{
-    const bytes = new Uint8Array(fromHex(document.getElementById("editHex").value));
-    edLoad(bytes, "hex.dump");
-  }catch(e){ edMsg("载入失败：" + e.message, "err"); }
-});
-
-document.getElementById("btnEditFromCard").addEventListener("click", () => {
-  if(!lastReadDump){ edMsg("还没有从读卡器读到卡", "err"); return; }
-  edLoad(lastReadDump, "读卡器.dump");
 });
 
 document.getElementById("btnEditApply").addEventListener("click", () => edApply());

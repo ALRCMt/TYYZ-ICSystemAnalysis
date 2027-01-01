@@ -55,13 +55,15 @@ function parseCard(d){
 
   // Sector 2 / 3 钱包
   for(const s of [2,3]){
-    const w0 = blk(s,0), w1 = blk(s,1);
+    const w0 = blk(s,0), w1 = blk(s,1), w2 = blk(s,2);
     r.wallet[s] = {
       cash: be32(w0, 0),
       balance: be32(w0,4),
       seq: be32(w0,8),
       time: hhmmss(w1),
       dayTotal: be16(w1,9),
+      // 钱包记录 B2（Block 10 / 14）字节 7-8：新办卡/启用年月（YY MM）
+      newCard: [w2[7], w2[8]],
     };
   }
   const newer = (r.wallet[2].seq > r.wallet[3].seq) ? 2 : 3;
@@ -69,6 +71,12 @@ function parseCard(d){
   r.wallet.current = r.wallet[newer];
   r.wallet.older = r.wallet[newer===2?3:2];
   r.wallet.lastAmount = r.wallet.older.balance - r.wallet.current.balance;
+
+  // 新办卡时间：取 Sector 2 / 3 的 B2（Block 10 / 14）字节 7-8（YY MM），优先最新记录所在扇区
+  const ncValid = (a) => !!(a && a[0] > 0 && a[1] >= 1 && a[1] <= 12);
+  const nc = ncValid(r.wallet.current.newCard) ? r.wallet.current.newCard
+           : (ncValid(r.wallet.older.newCard) ? r.wallet.older.newCard : null);
+  r.info.newCard = nc ? `20${String(nc[0]).padStart(2, "0")}-${String(nc[1]).padStart(2, "0")}` : "";
 
   // Sector 4 水控2
   const w2 = blk(4,0);
@@ -140,85 +148,141 @@ document.addEventListener("click", e => {
   copyText(btn.getAttribute("data-copy"), btn);
 });
 
-/* 渲染结果 */
+/* 最近两笔交易：读卡页与编辑页共用同一套独立面板 */
+function txPanelHTML(r){
+  const w = r.wallet.current, o = r.wallet.older;
+  const olderSector = r.wallet.newerSector === 2 ? 3 : 2;
+  return `<section class="panel tx">
+    <div class="panel-head">
+      <h2>最近两笔交易</h2>
+      <span class="panel-meta">本次消费 <span class="num">${(r.wallet.lastAmount / 10).toFixed(1)}</span> 元</span>
+    </div>
+    <div class="table-shell">
+      <table>
+        <thead>
+          <tr><th>记录</th><th>时间</th><th class="num">余额</th><th class="num">现金</th><th class="num">当日累计</th><th class="num">序号 B</th></tr>
+        </thead>
+        <tbody>
+          <tr class="is-new">
+            <td><span class="record is-new"><span class="sector">S${r.wallet.newerSector}</span><span class="tag">最新</span></span></td>
+            <td><span class="mono">${w.time}</span></td>
+            <td class="num"><span class="money">${(w.balance / 10).toFixed(1)}</span> 元</td>
+            <td class="num"><span class="money">${(w.cash / 10).toFixed(1)}</span> 元</td>
+            <td class="num"><span class="money">${(w.dayTotal / 10).toFixed(1)}</span> 元</td>
+            <td class="num"><span class="mono">${w.seq}</span></td>
+          </tr>
+          <tr class="is-old">
+            <td><span class="record"><span class="sector">S${olderSector}</span><span class="tag">旧</span></span></td>
+            <td><span class="mono">${o.time}</span></td>
+            <td class="num"><span class="money">${(o.balance / 10).toFixed(1)}</span> 元</td>
+            <td class="num"><span class="money">${(o.cash / 10).toFixed(1)}</span> 元</td>
+            <td class="num"><span class="money">${(o.dayTotal / 10).toFixed(1)}</span> 元</td>
+            <td class="num"><span class="mono">${o.seq}</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>`;
+}
+
+/* 渲染结果：读卡页（hero + 交易）与编辑页紧凑预览 */
 function render(el, r, opts){
-  const jiao = v => (v/10).toFixed(1) + " 元";
+  if(!el) return;
   const compact = !!(opts && opts.compact);
+  const jiao = v => (v / 10).toFixed(1) + " 元";
+  const hex2 = v => v.toString(16).toUpperCase().padStart(2, "0");
   const w = r.wallet.current, o = r.wallet.older;
   const total = w.balance + w.cash;
-  const roleTxt = r.info.role===0x09 ? "24级" : r.info.role===0x0A ? "25级" : r.info.role===0x0B ? "26级" : "0x"+r.info.role.toString(16).toUpperCase();
-  const hex2 = v => v.toString(16).toUpperCase().padStart(2,"0");
-  const chip = (text, cls) => `<span class="chip${cls ? " chip-"+cls : ""}">${text}</span>`;
-  const keyRow = (name, arr) => {
-    const hex = toHexStr(arr);
-    return `<div class="key-row"><span class="key-name">${name}</span><code class="key-val">${hex}</code><button class="copy-btn" data-copy="${hex}">复制</button></div>`;
-  };
+  const roleTxt = r.info.role === 0x09 ? "24级" : r.info.role === 0x0A ? "25级" : r.info.role === 0x0B ? "26级" : "0x" + r.info.role.toString(16).toUpperCase();
+  const name = r.info.name || "(未解析姓名)";
+  const uidTxt = toHex(r.uid);
+  const w2state = r.w2Empty ? ["未初始化", ""] : (r.w2.ok ? ["校验通过", "ok"] : ["校验失败", "err"]);
+  const w1state = r.w1 ? (r.w1.ok ? ["CRC 通过", "ok"] : ["CRC 失败", "err"]) : ["未读取", ""];
+  const newCardTxt = r.info.newCard || "—";
 
-  let h = "";
-
-  /* ---------- 概览 ---------- */
-  h += `<div class="result-panel">
-    <div class="result-head">
-      <div class="identity">
-        <div class="identity-name">${r.info.name || "(未解析姓名)"}</div>
-        <div class="identity-meta">卡号 ${r.info.cardno} · ${roleTxt}</div>
+  if(compact){
+    el.innerHTML = `
+      <div class="preview-id">
+        <div>
+          <div class="preview-name">${name}</div>
+          <div class="preview-meta">卡号 <span class="mono">${r.info.cardno}</span> · ${roleTxt}</div>
+        </div>
+        <div class="preview-uid"><span>UID</span><code>${uidTxt}</code></div>
       </div>
-      <div class="uid-block">
-        <div class="uid-label">UID</div>
-        <div class="uid">${toHex(r.uid)}</div>
+      <div class="preview-rows">
+        <div class="preview-row">
+          <span class="p-label">消费钱包<span>S${r.wallet.newerSector}</span></span>
+          <strong>${(total / 10).toFixed(2)}</strong><em>元</em>
+          <span class="p-state">余额 ${jiao(w.balance)} · 现金 ${jiao(w.cash)}</span>
+        </div>
+        <div class="preview-row">
+          <span class="p-label">水控2<span>S4</span></span>
+          <strong>${(r.w2.balance / 100).toFixed(2)}</strong><em>元</em>
+          <span class="p-state">${w2state[0]}</span>
+        </div>
+        <div class="preview-row">
+          <span class="p-label">水控1<span>S9</span></span>
+          <strong>${r.w1 ? (r.w1.balance / 100).toFixed(2) : "—"}</strong>${r.w1 ? '<em>元</em>' : ''}
+          <span class="p-state">${w1state[0]}</span>
+        </div>
       </div>
-    </div>
-    <div class="result-fields">
-      <div class="result-field"><span class="k">开卡日期</span><span class="v">${r.info.openDate}</span></div>
-      <div class="result-field"><span class="k">状态字节</span><span class="v mono">${hex2(r.info.state)}</span></div>
-      <div class="result-field"><span class="k">卡类型</span><span class="v mono">0x${hex2(r.info.flag)}</span></div>
-      <div class="result-field"><span class="k">最新记录</span><span class="v">S${r.wallet.newerSector} · 序号 ${w.seq}</span></div>
-    </div>
-    <div class="wallet-note">钱包更新于 ${w.time} · 当日累计 ${jiao(w.dayTotal)}</div>
-  </div>`;
+      <div class="preview-note">开卡 ${r.info.openDate} · 新办卡 ${newCardTxt}</div>`;
 
-  /* ---------- 指标 ---------- */
-  h += `<div class="metrics">
-    <div class="metric">
-      <div class="metric-label">消费钱包（卡机显示）${chip("S"+r.wallet.newerSector, "")}</div>
-      <div class="metric-value">${(total/10).toFixed(2)}<span class="unit">元</span></div>
-      <div class="metric-sub">主余额 ${jiao(w.balance)} · 现金 ${jiao(w.cash)}</div>
-    </div>
-    <div class="metric">
-      <div class="metric-label">水控2（Sector 4）${r.w2Empty ? chip("未初始化","") : (r.w2.ok ? chip("校验通过","ok") : chip("校验失败","err"))}</div>
-      <div class="metric-value">${(r.w2.balance/100).toFixed(2)}<span class="unit">元</span></div>
-      <div class="metric-sub" title="b4 交易次数；b10 交易计数；b11 0=初始/1=已使用；b13 下笔计数">b4 ${r.w2.b4} · b10 0x${hex2(r.w2.b10)} · b11 ${r.w2.b11} · b13 0x${hex2(r.w2.b13)}</div>
-    </div>
-    <div class="metric">
-      <div class="metric-label">水控1（Sector 9）${r.w1 ? (r.w1.ok ? chip("CRC 通过","ok") : chip("CRC 失败","err")) : chip("未读取","")}</div>
-      <div class="metric-value">${r.w1 ? (r.w1.balance/100).toFixed(2) : "—"}${r.w1 ? '<span class="unit">元</span>' : ""}</div>
-      <div class="metric-sub" title="CRC 存储值 / 计算值；B37 与 B38 为镜像块">${r.w1 ? "CRC " + hex2((r.w1.crc>>8)&0xFF) + " " + hex2(r.w1.crc&0xFF) + " / " + hex2((r.w1.calc>>8)&0xFF) + " " + hex2(r.w1.calc&0xFF) + " · B37 " + (r.w1.mirror ? "=" : "≠") + " B38" : "需要 S8 / S9 密钥"}</div>
-    </div>
-  </div>`;
-
-  /* ---------- 交易记录 + 密钥（并排） ---------- */
-  h += `<div class="result-cols single">`;
-  h += `<div class="panel">
-    <div class="panel-head"><h2>最近两笔交易</h2><span class="hint">消费 ${(r.wallet.lastAmount/10).toFixed(1)} 元</span></div>
-    <div class="tw"><table>
-      <tr><th>记录</th><th>时间</th><th>余额</th><th>现金</th><th>当日累计</th><th>序号 B</th></tr>
-      <tr><td>S${r.wallet.newerSector}（新）</td><td class="mono">${w.time}</td><td>${jiao(w.balance)}</td><td>${jiao(w.cash)}</td><td>${jiao(w.dayTotal)}</td><td class="mono">${w.seq}</td></tr>
-      <tr><td>S${r.wallet.newerSector===2?3:2}（旧）</td><td class="mono">${o.time}</td><td>${jiao(o.balance)}</td><td>${jiao(o.cash)}</td><td>${jiao(o.dayTotal)}</td><td class="mono">${o.seq}</td></tr>
-    </table></div>
-  </div>`;
-
-  /* ---------- 密钥：渲染到页面上方的固定面板 ---------- */
-  if(!compact){
-    const keysEl = document.getElementById("uidKeys");
-    if(keysEl){
-      keysEl.innerHTML =
-        keyRow("KeyA · Sector 1–3", r.keys.s123) +
-        keyRow("KeyA · Sector 4", r.keys.s4a) +
-        keyRow("KeyB · Sector 4", r.keys.s4b);
-    }
+    /* 编辑页的最近两笔交易：独立面板，和读卡页共用 txPanelHTML，跟随字段修改实时刷新 */
+    const txEl = document.getElementById("editTx");
+    if(txEl) txEl.innerHTML = txPanelHTML(r);
+    return;
   }
 
-  h += `</div>`;
+  let h = "";
+  h += `<section class="panel hero">
+    <div class="hero-head">
+      <div class="hero-id">
+        <h1 class="name">${name}</h1>
+        <div class="hero-meta">卡号 <span class="mono">${r.info.cardno}</span><span class="dot">·</span>${roleTxt}</div>
+      </div>
+      <div class="uid-chip"><span class="uid-label">UID</span><span class="uid-value">${uidTxt}</span></div>
+    </div>
+    <dl class="meta-strip">
+      <div><dt>开卡日期</dt><dd class="mono">${r.info.openDate}</dd></div>
+      <div><dt>新办卡时间</dt><dd class="mono">${newCardTxt}</dd></div>
+      <div><dt>状态字节</dt><dd class="mono">${hex2(r.info.state)}</dd></div>
+      <div><dt>卡类型</dt><dd class="mono">0x${hex2(r.info.flag)}</dd></div>
+    </dl>
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-head"><span class="metric-label">消费钱包（卡机显示）</span><span class="badge">S${r.wallet.newerSector}</span></div>
+        <div class="metric-value">${(total / 10).toFixed(2)}<span class="unit">元</span></div>
+        <div class="metric-sub">主余额 ${jiao(w.balance)} · 现金 ${jiao(w.cash)}</div>
+      </div>
+      <div class="metric">
+        <div class="metric-head"><span class="metric-label">水控2<span class="sector">Sector 4</span></span><span class="badge ${w2state[1]}">${w2state[0]}</span></div>
+        <div class="metric-value">${(r.w2.balance / 100).toFixed(2)}<span class="unit">元</span></div>
+        <div class="metric-sub" title="b4 交易次数；b10 写计数（十进制）；b11 0=初始/1=已使用；b13 下笔计数（十进制）">b4 ${r.w2.b4} · b10 ${r.w2.b10} · b11 ${r.w2.b11} · b13 ${r.w2.b13}</div>
+      </div>
+      <div class="metric">
+        <div class="metric-head"><span class="metric-label">水控1<span class="sector">Sector 9</span></span><span class="badge ${w1state[1]}">${w1state[0]}</span></div>
+        <div class="metric-value">${r.w1 ? (r.w1.balance / 100).toFixed(2) : "—"}${r.w1 ? '<span class="unit">元</span>' : ''}</div>
+        <div class="metric-sub" title="CRC 存储值 / 计算值；B37 与 B38 为镜像块">${r.w1
+          ? "CRC " + hex2((r.w1.crc >> 8) & 0xFF) + " " + hex2(r.w1.crc & 0xFF) + " / " + hex2((r.w1.calc >> 8) & 0xFF) + " " + hex2(r.w1.calc & 0xFF) + " · B37 " + (r.w1.mirror ? "=" : "≠") + " B38"
+          : "需要 S8 / S9 密钥"}</div>
+      </div>
+    </div>
+  </section>`;
+
+  h += txPanelHTML(r);
 
   el.innerHTML = h;
+
+  const keysEl = document.getElementById("uidKeys");
+  if(keysEl){
+    const keyRow = (keyName, arr) => {
+      const hex = toHexStr(arr);
+      return `<div class="key-row"><span class="key-name">${keyName}</span><code class="key-val">${hex}</code><button class="copy-btn" data-copy="${hex}">复制</button></div>`;
+    };
+    keysEl.innerHTML =
+      keyRow("KeyA · Sector 1–3", r.keys.s123) +
+      keyRow("KeyA · Sector 4", r.keys.s4a) +
+      keyRow("KeyB · Sector 4", r.keys.s4b);
+  }
 }
