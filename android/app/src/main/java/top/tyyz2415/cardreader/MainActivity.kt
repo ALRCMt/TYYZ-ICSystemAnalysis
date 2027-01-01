@@ -8,18 +8,24 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.usb.UsbManager
+import android.net.Uri
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 
 /**
  * 只读/读写混合版安卓壳：WebView 加载 assets/index.html（来自仓库 web/index.html）。
@@ -34,6 +40,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val ACTION_USB_PERMISSION = "top.tyyz2415.cardreader.USB_PERMISSION"
+        private const val FILE_CHOOSER_REQUEST = 1001
     }
 
     private lateinit var webView: WebView
@@ -41,6 +48,9 @@ class MainActivity : Activity() {
     private var lastK8: ByteArray? = null
     private var lastK9: ByteArray? = null
     private var reading = false
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var pageReady = false
+    private var pendingDump: Pair<String, String>? = null
 
     @Volatile private var usbConnected = false
     @Volatile private var usbBusy = false
@@ -81,11 +91,113 @@ class MainActivity : Activity() {
             builtInZoomControls = false
             displayZoomControls = false
         }
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                pageReady = true
+                flushPendingDump()
+            }
+        }
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                fileChooserCallback?.onReceiveValue(null)
+                fileChooserCallback = filePathCallback
+                val intent = try {
+                    fileChooserParams?.createIntent()
+                } catch (_: Exception) {
+                    null
+                } ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                return try {
+                    startActivityForResult(Intent.createChooser(intent, "选择 dump 文件"), FILE_CHOOSER_REQUEST)
+                    true
+                } catch (_: Exception) {
+                    fileChooserCallback?.onReceiveValue(null)
+                    fileChooserCallback = null
+                    false
+                }
+            }
+        }
         webView.addJavascriptInterface(Bridge(), "AndroidNfc")
         webView.addJavascriptInterface(UsbBridge(), "AndroidUsb")
         webView.loadUrl("file:///android_asset/index.html")
         setContentView(webView)
+        handleOpenIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOpenIntent(intent)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == FILE_CHOOSER_REQUEST) {
+            val cb = fileChooserCallback
+            fileChooserCallback = null
+            if (cb == null) return
+            if (resultCode == RESULT_OK && data != null) {
+                cb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+            } else {
+                cb.onReceiveValue(null)
+            }
+        }
+    }
+
+    private fun handleOpenIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        Thread {
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IOException("无法读取文件")
+                if (bytes.size < 1024) {
+                    runOnUiThread {
+                        Toast.makeText(this, "不是有效的 dump：需要至少 1024 字节", Toast.LENGTH_LONG).show()
+                    }
+                    return@Thread
+                }
+                val hex = bytes.copyOfRange(0, 1024).joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+                pendingDump = queryFileName(uri) to hex
+                runOnUiThread { flushPendingDump() }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "打开失败：" + (e.message ?: e.toString()), Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun queryFileName(uri: Uri): String {
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val n = c.getString(idx)
+                        if (!n.isNullOrBlank()) return n
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "dump.dump"
+    }
+
+    private fun flushPendingDump() {
+        if (!pageReady) return
+        val p = pendingDump ?: return
+        pendingDump = null
+        val js = "window.onPhoneDumpOpened && window.onPhoneDumpOpened(" +
+            JSONObject.quote(p.first) + "," + JSONObject.quote(p.second) + ")"
+        webView.evaluateJavascript(js, null)
     }
 
     override fun onResume() {
@@ -114,6 +226,11 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         pendingUsbPermission = null
+        try {
+            fileChooserCallback?.onReceiveValue(null)
+        } catch (_: Exception) {
+        }
+        fileChooserCallback = null
         closeUsb()
         if (usbReceiverRegistered) {
             try {

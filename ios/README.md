@@ -16,6 +16,7 @@ iPhone 自带 NFC 不支持 MIFARE Classic，所以 iOS 版只走 **BLE 蓝牙 P
 - GitHub Actions `macos-15-intel` + Xcode 16.4 + iOS 18.5 SDK；Release 真机包 `arm64-apple-ios15.0`，`LC_BUILD_VERSION minos 15.0`，`MinimumOSVersion 15.0`。
 - iPhone 16 Pro 模拟器（iOS 18.5 runtime）启动成功并截图；App 名称、蓝牙读卡器入口、底部导航正常。
 - Web 侧用低层 PN532 模拟验证了 iOS 桥完整流程：连接 → 读卡（含 S8/S9）→ 编辑保存 → 写 6 个扇区 → 断开；PN532 命令经 `IosBle` 转发。
+- 文件：编辑页「载入 dump」走原生 `UIDocumentPickerViewController`（不再依赖 WKWebView 的 `<input type=file>`）；在「文件」App 里打开/分享 `.dump` 会出现「用 Lemont 打开」（`CFBundleDocumentTypes` + 自定义 UTI `top.tyyz2415.lemont.dump`，`LSSupportsOpeningDocumentsInPlace`）。
 - **未做**：真实 iPhone + BLE PN532 读卡器实测（本机没有硬件）；iPhone 自带 NFC 无法读 M1，本版不走它。需要你用手机测连接、读卡和写卡。
 
 ## 构建

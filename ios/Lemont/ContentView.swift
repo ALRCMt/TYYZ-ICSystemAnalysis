@@ -1,19 +1,24 @@
 import SwiftUI
 import WebKit
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject private var ble: BleManager
+    @StateObject private var docModel = IOSBridgeModel()
 
     var body: some View {
         ZStack {
             Color(red: 0.04, green: 0.047, blue: 0.055)
                 .ignoresSafeArea()
-            WebView(ble: ble)
+            WebView(ble: ble, docModel: docModel)
                 .ignoresSafeArea(.keyboard)
         }
         .sheet(isPresented: $ble.showPicker) {
             DevicePickerView()
                 .environmentObject(ble)
+        }
+        .onOpenURL { url in
+            docModel.openDump(url: url)
         }
     }
 }
@@ -81,14 +86,16 @@ struct DevicePickerView: View {
 
 private struct WebView: UIViewRepresentable {
     @ObservedObject var ble: BleManager
+    @ObservedObject var docModel: IOSBridgeModel
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(ble: ble)
+        Coordinator(ble: ble, docModel: docModel)
     }
 
     func makeUIView(context: Context) -> WKWebView {
         let controller = WKUserContentController()
         controller.add(context.coordinator, name: "iosBle")
+        controller.add(context.coordinator, name: "iosFile")
         let bridge = """
         window.IosBle = {
           connect: function(){ window.webkit.messageHandlers.iosBle.postMessage({op:"connect"}); },
@@ -96,6 +103,9 @@ private struct WebView: UIViewRepresentable {
           sendCommand: function(id, hex, timeout){
             window.webkit.messageHandlers.iosBle.postMessage({op:"cmd", id:String(id), hex:String(hex), timeout:Number(timeout)||4000});
           }
+        };
+        window.IosFile = {
+          pickDump: function(){ window.webkit.messageHandlers.iosFile.postMessage({op:"pick"}); }
         };
         """
         controller.addUserScript(WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -111,6 +121,7 @@ private struct WebView: UIViewRepresentable {
         webView.scrollView.backgroundColor = UIColor(red: 0.04, green: 0.047, blue: 0.055, alpha: 1)
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
+        docModel.attach(webView)
         ble.onState = { [weak coordinator = context.coordinator] json in
             coordinator?.emitState(json)
         }
@@ -125,15 +136,24 @@ private struct WebView: UIViewRepresentable {
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate {
         weak var webView: WKWebView?
         let ble: BleManager
+        let docModel: IOSBridgeModel
 
-        init(ble: BleManager) {
+        init(ble: BleManager, docModel: IOSBridgeModel) {
             self.ble = ble
+            self.docModel = docModel
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            if message.name == "iosFile" {
+                let body = message.body as? [String: Any]
+                if (body?["op"] as? String) == "pick" {
+                    presentDocumentPicker()
+                }
+                return
+            }
             guard message.name == "iosBle", let body = message.body as? [String: Any], let op = body["op"] as? String else { return }
             switch op {
             case "connect":
@@ -156,6 +176,34 @@ private struct WebView: UIViewRepresentable {
             default:
                 break
             }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            docModel.pageFinished()
+        }
+
+        private func presentDocumentPicker() {
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.data], asCopy: true)
+            picker.delegate = self
+            picker.allowsMultipleSelection = false
+            topViewController()?.present(picker, animated: true)
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else { return }
+            docModel.openDump(url: url)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
+
+        private func topViewController() -> UIViewController? {
+            let scenes = UIApplication.shared.connectedScenes
+            let windowScene = scenes.first { $0.activationState == .foregroundActive } as? UIWindowScene
+            var top = windowScene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
+            while let presented = top?.presentedViewController {
+                top = presented
+            }
+            return top
         }
 
         func emitState(_ json: String) {
