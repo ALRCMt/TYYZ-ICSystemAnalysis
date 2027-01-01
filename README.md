@@ -161,8 +161,12 @@ UID 校验，算法为四字节异或 `37⊕79⊕F9⊕69=DE`，对不上说明�
 
 **Key A** `FF FF FF FF FF FF`：  
 本扇区认证密钥 A，默认出厂全 FF，读写前必须用正确密钥认证  
-**Access Bits** `FF 07 80`： 
-3 字节访问条件，控制本扇区 4 个块的读、写、加减值权限，以及 KeyA/KeyB/Access 自身能否被改。内部按 NXP 规则存放“正码+反码”，校验失败会导致整扇区永久锁死。FF 07 80 是运输/默认配置（KeyA 可操作数据与 Trailer 等）  
+
+**Access Bits** `FF 07 80`：
+本扇区数据块为 `000`（KeyA/KeyB 可读写、加减值）  
+尾块为 `001`（KeyA 不可读；KeyA、Access Bits、KeyB 可用 KeyA 改；KeyB 可用 KeyA 读）  
+内部按 NXP 规则存“正码+反码”，校验失败会锁死扇区；这是运输/默认配置，KeyB 在该配置下可被读出
+
 **GPB** `69`：  
 通用字节，规范不规定用途，很多卡固定写 69  
 **Key B** `FF FF FF FF FF FF`：  
@@ -214,14 +218,14 @@ Block 7: 62 FA DD 83 5F BE FF 07 80 69 62 FA DD 83 5F BE
 **状态标志（推测）** `55`（Block 6）：  
 单字节状态，可能与卡片性质有关，其余全 0
 
-
+**Access** `FF 07 80`  
+数据块为 `000`（KeyA/KeyB 可读写、加减值）  
+尾块为 `001`（KeyA 不可读，KeyB 可用 KeyA 读，KeyA、Access Bits、KeyB 可用 KeyA 改）  
+**GPB** `69`
 
 - **密钥组（仅 Sector 1–3）**   
 Key A = `62 FA DD 83 5F BE`   
 Key B = `62 FA DD 83 5F BE`   
-**Access** `FF 07 80`、**GPB** `69`
-与 Sector 0 同类默认访问配置  
-
 
  **密钥生成规律**： 
  Sector 1–3的密钥可直接由 UID 推导（实测全部吻合）：
@@ -383,10 +387,15 @@ def water2_block(fen: int, b4: int = 0x00, counter: int = 0xFA,
 完整金额与校验计算脚本：  
 [water-control-2.ps1](./scripts/water-control-2.ps1) 或 [water-control-2.py](./scripts/water-control-2.py)  
 
+**Access** `7F 07 88`：  
+数据块为 `000`（KeyA/KeyB 可读写、加减值）  
+尾块为 `011`（KeyA 不可读，KeyB 不可读；改 KeyA、Access Bits、KeyB 必须用 KeyB，KeyA 能认证但写尾块会失败）  
+**GPB** `69`
+
 - **密钥组（仅 Sector 4）**   
 Key A = `04 C8 86 06 96 81`   
 Key B = `A2 02 0B C0 71 8D`   
-Access `7F 07 88`，GPB `69`。与其它扇区密钥均不同，专用于水控2  
+
 
 **密钥生成规律**：
 
@@ -428,11 +437,16 @@ Block35: B4 F2 30 55 5F B9 78 77 88 BB D4 76 1D 55 5F B5
 **Block 32～34** :   
 为配置、绑定或历史类数据，改余额时通常不变；部分机型可能校验本扇区
 
+**Access** `78 77 88`：  
+数据块为 `100`（KeyA/KeyB 可读，只有 KeyB 可写，不能加减值）  
+尾块为 `011`（KeyA 不可读，KeyB 不可读；改 KeyA、Access Bits、KeyB 必须用 KeyB）  
+与 Sector 9 密钥相近但不完全相同   
+**GPB** `BB`  
+
 **密钥组（Sector 8）**  
 Key A = `B4 F2 30 55 5F B9`   
 Key B = `D4 76 1D 55 5F B5`   
-Access `78 77 88`，GPB `BB`  
-与 Sector 9 密钥相近但不完全相同  
+
 
 **S8 / S9 密钥的派生关系**（实测全部成立）：  
 
@@ -501,12 +515,16 @@ def water1_checksum(fen: int) -> int:
 完整金额与校验计算脚本：  
 [water-control-1.ps1](./scripts/water-control-1.ps1) 或  [water-control-1.py](./scripts/water-control-1.py)  
 
+**Access** `78 77 88`：  
+数据块为 `100`（KeyA/KeyB 可读，只有 KeyB 可写，不能加减值）  
+尾块为 `011`（KeyA 不可读，KeyB 不可读；改 KeyA、Access Bits、KeyB 必须用 KeyB）  
+与 Sector 8 同组风格，密钥略有差异  
+**GPB** `BB`  
 
 **密钥组（Sector 9）**   
 Key A = `B4 F3 10 55 5F BD`   
 Key B = `D4 77 3D 55 5F B1`   
-Access `78 77 88`，GPB `BB`  
-与 Sector 8 同组风格，密钥略有差异
+
 
 ---
 
@@ -521,7 +539,6 @@ Access `78 77 88`，GPB `BB`
 数据块:  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
          未使用
 Trailer: FF FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF
-         默认 KeyA / Access / GPB / KeyB（同 Sector0）
 ```
 
 **Sector 10～15 — 空闲**
@@ -531,7 +548,6 @@ Trailer: FF FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF
 数据块:  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
          未使用
 Trailer: FF FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF
-         默认密钥与 Access（同 Sector0）
 ```
 
 ---
