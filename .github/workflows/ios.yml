@@ -31,7 +31,11 @@ jobs:
           xcodebuild -showsdks | grep -E 'iphoneos|iphonesimulator' || true
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          echo "/tmp/xcodegen" >> "$GITHUB_PATH"
+          /tmp/xcodegen/xcodegen --version
 
       - name: Generate Xcode project
         working-directory: ios
