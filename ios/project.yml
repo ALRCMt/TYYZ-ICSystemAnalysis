@@ -1,0 +1,50 @@
+name: Lemont
+options:
+  bundleIdPrefix: top.tyyz2415
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+
+targets:
+  Lemont:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Lemont
+        excludes:
+          - Info.plist
+      - path: ../web
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: top.tyyz2415.lemont
+        PRODUCT_NAME: Lemont
+        INFOPLIST_FILE: Lemont/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_BITCODE: NO
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+
+schemes:
+  Lemont:
+    build:
+      targets:
+        Lemont: all
+    run:
+      config: Debug
+    archive:
+      config: Release

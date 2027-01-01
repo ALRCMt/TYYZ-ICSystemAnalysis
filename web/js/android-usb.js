@@ -250,7 +250,7 @@ if(AndroidUsb){
   if(btnUsbReadApp) btnUsbReadApp.addEventListener("click", readUsb);
   if(btnUsbDisconnect) btnUsbDisconnect.addEventListener("click", disconnectUsb);
   if(btnUsbRead) btnUsbRead.addEventListener("click", readUsb);
-} else if(document.documentElement.classList.contains("app-mode")) {
+} else if(document.documentElement.classList.contains("app-mode") && !window.IosBle) {
   // 只有手机 NFC、没有 USB 桥时，隐藏 USB 入口，只保留 NFC
   if(appUsbCard) appUsbCard.style.display = "none";
   setAppHeader("手机 NFC");

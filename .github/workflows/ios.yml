@@ -1,0 +1,119 @@
+name: Build iOS BLE app
+
+on:
+  push:
+    branches: [ios-ble]
+    paths:
+      - "ios/**"
+      - "web/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ble-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode and Swift
+        run: |
+          xcodebuild -version
+          swift --version
+          xcodebuild -showsdks | grep -E 'iphoneos|iphonesimulator' || true
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          xcodegen --version
+          xcodegen generate
+          ls -la
+
+      - name: Build simulator app (deployment target iOS 15.0)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Lemont.xcodeproj \
+            -scheme Lemont \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build-sim \
+            CODE_SIGNING_ALLOWED=NO \
+            build 2>&1 | tee build-sim.log | tail -n 60
+
+      - name: Smoke test in iOS Simulator
+        working-directory: ios
+        run: |
+          set -e
+          DEVICE_ID=$(xcrun simctl list devices available | grep -E '^[[:space:]]+iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]+)\).*/\1/')
+          echo "Simulator device: $DEVICE_ID"
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          APP_PATH="build-sim/Build/Products/Debug-iphonesimulator/Lemont.app"
+          ls -la "$APP_PATH"
+          xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+          xcrun simctl launch "$DEVICE_ID" top.tyyz2415.lemont
+          sleep 8
+          xcrun simctl io "$DEVICE_ID" screenshot sim-smoke.png
+          xcrun simctl terminate "$DEVICE_ID" top.tyyz2415.lemont || true
+
+      - name: Build unsigned device app (deployment target iOS 15.0)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Lemont.xcodeproj \
+            -scheme Lemont \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build-device.log | tail -n 60
+
+      - name: Package unsigned IPA and verify
+        working-directory: ios
+        run: |
+          set -e
+          APP="build-device/Build/Products/Release-iphoneos/Lemont.app"
+          test -d "$APP"
+          rm -rf out && mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          (cd out && zip -qry Lemont-unsigned.ipa Payload)
+          echo "--- Info.plist ---"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist"
+          echo "--- LC_BUILD_VERSION ---"
+          otool -l "$APP/Lemont" | grep -A5 'LC_BUILD_VERSION' | head -12
+          echo "--- web assets bundled ---"
+          ls -la "$APP/web" | head -12
+          echo "--- ipa ---"
+          ls -lh out/Lemont-unsigned.ipa
+
+      - name: Upload IPA and simulator screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: lemont-ios-ble
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            ios/out/Lemont-unsigned.ipa
+            ios/sim-smoke.png
+            ios/build-sim.log
+            ios/build-device.log
