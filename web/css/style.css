@@ -4,24 +4,28 @@
    前半屏匀称铺满，十六进制后移。
    ============================================================ */
 :root{
-  --topbar:#0f1216;
-  --canvas:#15181b;
-  --surface:#1b1f23;
-  --surface-2:#21262b;
-  --inset:#101316;
-  --line:#2f363d;
-  --line-soft:#252c32;
-  --text:#e6e9eb;
-  --text-2:#bfc6cc;
-  --muted:#95a0aa;
-  --faint:#86919b;
-  --accent:#8aaec2;
-  --accent-bright:#a2c1d3;
-  --accent-ink:#0d171d;
-  --accent-soft:rgba(138,174,194,.12);
-  --ok:#85ae90;
-  --warn:#ccaa6a;
-  --err:#d58d86;
+  --topbar:#06080a;
+  --canvas:#0a0c0e;
+  --surface:#13171a;
+  --surface-2:#1a1f23;
+  --inset:#090c0e;
+  --line:#2c343a;
+  --line-soft:#1f252a;
+  --text:#f2f0ea;
+  --text-2:#d7dcdf;
+  --muted:#a9b5bd;
+  --faint:#909ca5;
+  --accent:#e8c46b;
+  --accent-bright:#f4d98f;
+  --accent-ink:#241c0a;
+  --accent-soft:rgba(232,196,107,.12);
+  /* 原来的青色：图标、运行日志圆点、十六进制编辑框 */
+  --cyan:#8aaec2;
+  --cyan-bright:#a2c1d3;
+  --cyan-soft:rgba(138,174,194,.14);
+  --ok:#8fc7a0;
+  --warn:#e8c27e;
+  --err:#e5a49c;
   --radius:8px;
   --radius-sm:5px;
   --ui:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
@@ -40,7 +44,7 @@ button{cursor:pointer}
 a{color:inherit}
 .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .shell{width:100%;max-width:1440px;margin:0 auto;padding:0 24px}
-::selection{background:rgba(138,174,194,.28);color:#f2f9fc}
+::selection{background:rgba(232,196,107,.28);color:#fff9ea}
 
 /* ---------- 顶栏 ---------- */
 .topbar{border-bottom:1px solid #272e35;background:var(--topbar)}
@@ -313,7 +317,7 @@ label.btn{cursor:pointer}
 .edit-side{display:flex;flex-direction:column;gap:12px;min-width:0}
 .edit-tx-host{display:flex;flex-direction:column;gap:12px;min-width:0;flex:1}
 .edit-tx-host > .panel{flex:1}
-.form-panel{padding:16px 20px 18px}
+.form-panel{padding:15px 20px 16px}
 .form-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 14px;margin-top:12px}
 .form-grid.card-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
 .form-grid .field{gap:5px}
@@ -456,3 +460,167 @@ label.btn{cursor:pointer}
   .form-grid{grid-template-columns:1fr}
   .cmdbar .filename-input{width:160px}
 }
+
+/* ============================================================
+   配色 v7 · 回归中性灰阶 + 黑色加深 + 黄色小面积点缀
+   背景 #0a0c0e / 顶栏 #06080a / 信息块 #13171a / 输入区 #090c0e；
+   正文暖白提亮；只保留黄色作小面积点缀（Logo、页签下划线、
+   “最新”标签、日志圆点、焦点、提示标记），不加青/紫/蓝/珊瑚分区色。
+   ============================================================ */
+.topbar{background:#06080a;border-bottom-color:#1c2429}
+.logo-mark{border-color:rgba(138,174,194,.48);color:var(--cyan-bright);background:#0f1316;box-shadow:0 0 0 3px rgba(138,174,194,.07)}
+.brand-title .en{color:var(--text)}
+.brand-title .cn{color:var(--text-2)}
+.brand-sub{color:#9ba7af}
+.tab{color:#b2bec6}
+.tab:hover{color:#e8e9e5}
+.tab.is-active{color:#fbf8f1}
+.tab-ink{background:var(--accent);box-shadow:0 0 12px rgba(232,196,107,.35)}
+.source-link{color:#b4bfc6}
+.source-link .arrow{color:var(--accent-bright)}
+.top-divider{background:#2c363c}
+.conn{color:#c2ccd2}
+.conn .dot{background:#707c85;box-shadow:0 0 0 3px rgba(112,124,133,.14)}
+.conn .dot-ok{background:var(--ok);box-shadow:0 0 0 3px rgba(143,199,160,.15)}
+.conn .dot-err{background:var(--err);box-shadow:0 0 0 3px rgba(229,164,156,.15)}
+.tab:focus-visible,.btn:focus-visible,.copy-btn:focus-visible,.log-toggle:focus-visible{outline-color:rgba(232,196,107,.85)}
+
+/* 命令条 / 按钮：回归中性，主按钮暖白底深字，不使用黄色 */
+.cmdbar{background:#161b1f;border-color:#2b353b;box-shadow:0 6px 18px rgba(0,0,0,.28)}
+.cmd-title{color:#e8e5dd}
+.inline-field{color:#b4c0c7}
+.inline-field select{background-color:var(--inset);border-color:#354147;color:var(--text-2)}
+.check{color:#c3cdd3}
+.check input{accent-color:var(--accent)}
+.vr{background:#303b41}
+.btn.primary{background:linear-gradient(180deg,#eeeae1,#dad5ca);border-color:#e3ded3;color:#101619;box-shadow:0 4px 14px rgba(0,0,0,.28)}
+.btn.primary:hover{background:#f8f4eb;border-color:#f2eee5;color:#0b1114}
+.btn.secondary{background:#1d2429;border-color:#3c4a52;color:#e2e8eb}
+.btn.secondary:hover{background:#252f35;border-color:#52646d;color:#fffaf0}
+.btn.ghost{color:#c3ced4}
+.btn.ghost:hover:not(:disabled){background:rgba(255,255,255,.06);color:#fffaf0}
+
+/* 面板与信息块：中性深灰，不再有分区色光/色条 */
+.panel{background:linear-gradient(180deg,rgba(255,255,255,.018),transparent 100px),var(--surface);border-color:#283238;box-shadow:0 8px 24px rgba(0,0,0,.24)}
+.panel-head h2{color:var(--text)}
+.panel-meta{color:#8e9aa3}
+.hero{background:var(--surface);border-color:#283238}
+.name{color:#f6f3ec}
+.hero-meta{color:#b4c0c7}
+.hero-meta .mono{color:#e9ecec}
+.hero-meta .dot{color:#6f7c85}
+.uid-chip{background:#0c1012;border-color:#2c383f}
+.uid-label{color:#94a1aa}
+.uid-value{color:#f2f0ea}
+.meta-strip{border-top-color:#20282d}
+.meta-strip dt{font-size:12.5px;color:#a9b5bd}
+.meta-strip dd{font-size:13.5px;color:#e4e6e6}
+.metrics{border-top-color:#20282d}
+.metric{border-right-color:#20282d}
+.metric-label{color:#dfe5e8;font-weight:500}
+.metric-value{color:#f7f5ef}
+.metric-value .unit{color:#aeb9c0}
+.metric-sub{color:#b6c2c9}
+.metric-sub .mono{color:#d3dbe0}
+.metric:nth-child(1) .badge{color:#ddcda8;border-color:#45423a;background:#171a1c}
+.badge{color:#b8c3ca;border-color:#333e44;background:#0f1315}
+.badge.ok{color:var(--ok);border-color:rgba(143,199,160,.32);background:rgba(143,199,160,.08)}
+.badge.err{color:var(--err);border-color:rgba(229,164,156,.32);background:rgba(229,164,156,.08)}
+
+/* 交易：新记录与“最新”标签用黄色小点缀 */
+.tx .panel-meta{color:#a5b1b9}
+.tx .panel-meta .num{color:#f0eee8;font-size:14px}
+.table-shell{background:#0c0f11;border-color:#222b30}
+th{background:#0e1214;border-bottom-color:#222b30;color:#aebac1;font-size:12.5px}
+td{color:#e6eaec;border-bottom-color:#1d2529}
+td .mono{color:#d2dbe0}
+td .money{color:#f7f5ef}
+tbody tr:hover{background:rgba(255,255,255,.03)}
+tbody tr.is-new{background:rgba(232,196,107,.045)}
+tbody tr.is-new:hover{background:rgba(232,196,107,.065)}
+.record .sector{color:#f1eee8}
+.record .tag{color:#b0bcc3;border-color:#3a464d}
+.record.is-new .tag{color:var(--accent-bright);border-color:rgba(232,196,107,.34);background:rgba(232,196,107,.08)}
+tr.is-old td{color:#bcc7cd}
+tr.is-old td .money{color:#d9dfe2}
+tr.is-old td .mono{color:#c1ccd2}
+
+/* 密钥 / 表单 */
+.keys .mini-head h3{color:#e7ebed}
+.mini-head .hint{color:#909ca5}
+.field > span{font-size:13px;color:#b8c4cb}
+.form-grid .field > span{font-size:12.5px;color:#bcc8cf}
+input[type=text],input:not([type]),select,textarea{background:var(--inset);border-color:#333f46;color:#f2f0ea}
+input::placeholder{color:#7f8d96}
+input:hover,select:hover{border-color:#4d6069}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);background:#0c1113;box-shadow:0 0 0 3px rgba(232,196,107,.11)}
+.key-fields input{color:#f5f2ec}
+.convert-result{color:#93a0a9}
+.convert-result.has-value,#keyToolResult:not(:empty){background:#0c1012;border-color:#222b30}
+.convert-result .kitem span,#keyToolResult .key-name{color:#a7b3bb}
+.convert-result .kitem code,#keyToolResult .key-val{color:#f0eee8}
+.uid-row .key-label,#uidKeys .key-name{color:#b1bdc4;font-size:13px}
+.uid-row .key-val,#uidKeys .key-val{color:#f4f1eb;font-size:13.5px}
+.copy-btn,#uidKeys .copy-btn,#keyToolResult .copy-btn{color:#bcc7cd;border-color:#39454c;background:#101416}
+.copy-btn:hover,#uidKeys .copy-btn:hover,#keyToolResult .copy-btn:hover{color:var(--accent-bright);border-color:rgba(232,196,107,.42);background:rgba(232,196,107,.07)}
+.copy-btn.copied,#uidKeys .copy-btn.copied,#keyToolResult .copy-btn.copied{color:var(--ok);border-color:rgba(143,199,160,.38);background:rgba(143,199,160,.07)}
+.keys-foot{color:#96a3ac;font-size:12.5px}
+
+/* 十六进制 */
+.sector-head,.hex-sector-head{border-bottom-color:#283238}
+.sector-name,.hex-sector-head span:first-child{color:#f0ede7}
+.sector-label,.hex-sector-head span:last-child{color:#9eabb4}
+.hex-row .b,.hex-block-name{color:#8f9da6}
+.hex-row .bytes,.hex-bytes{color:#e3e8eb}
+.hex-row.is-empty .bytes,.hex-block.empty .hex-bytes{color:#77858e}
+.hex-row.is-trailer .bytes{color:#b9c4ca}
+.hex-row.is-data .bytes{color:#edf0f2}
+.hex-row.is-data .b{color:#a4b1b9}
+.hex-row:hover,.hex-block:hover{background:rgba(255,255,255,.04)}
+.hex-block.chg{background:rgba(232,194,126,.1)}
+.hex-block.chg .hex-block-name{color:var(--warn)}
+.hb.chg{color:var(--warn)}
+.hex-block.editing{background:#101518;border-color:var(--cyan);box-shadow:0 0 0 1px rgba(138,174,194,.25),0 0 14px rgba(138,174,194,.12)}
+.hex-input,.hex-input:focus{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(138,174,194,.16);background:#0b1013}
+.hex-input:focus{border-color:var(--cyan-bright)}
+.hex-cancel{border-color:#3a464d;color:#d2dade}
+.hex-save{background:#e8e4da;color:#101619;border-color:#e8e4da}
+.hex-save:hover{background:#f7f3ea}
+
+/* 顶部日志 / 编辑页 */
+.logdock{background:var(--surface);border-color:#283238}
+.log-dot{background:var(--cyan);box-shadow:0 0 0 3px rgba(138,174,194,.14)}
+.log-label{color:#b6c1c8;font-size:12px}
+.log-preview{color:#98a4ac;font-size:12px}
+.log-toggle:hover .log-label{color:#e9e8e3}
+.log-toggle:hover .log-preview{color:#c8d1d6}
+.log-expand{color:#aebac1;font-size:12px}
+.log-panel{background:#080b0d;border-top-color:#222b30}
+.log-lines{color:#c6d0d6;font-size:12.5px;line-height:1.8}
+#log{scrollbar-color:#3e4a51 transparent}
+.edit-note{background:#101417;border-color:#283238;color:#bcc7cd;font-size:13px}
+.edit-note .mark{border-color:#55503f;color:var(--accent-bright);background:rgba(232,196,107,.06)}
+.form-grid input,.form-grid select{background:var(--inset);border-color:#333f46}
+.file-state{color:#b9c4ca;font-size:12.5px}
+.cmdbar .filename-input{color:#f1eee8}
+.msg{color:#b9c4ca;font-size:12.5px}
+.preview-name{color:#f6f3ec}
+.preview-meta{color:#b1bdc4;font-size:13px}
+.preview-meta .mono{color:#e9ecec}
+.preview-uid span{color:#94a1aa}
+.preview-uid code{color:#f2f0ea}
+.preview-rows{border-top-color:#20282d}
+.preview-row{border-bottom-color:#1e262a}
+.preview-row .p-label{color:#d2dade;font-size:13px}
+.preview-row .p-label span{color:#8f9da6}
+.preview-row strong{color:#f7f5ef}
+.preview-row em{color:#aebac1}
+.preview-row .p-state{color:#a1aeb6}
+.preview-note{color:#a4b0b8;font-size:12px}
+.write-checks .check{color:#c1ccd2;font-size:13px}
+.write-log{background:#0a0d0f;border-color:#222b30;color:#c3cdd3;font-size:12px;scrollbar-color:#3e4a51 transparent}
+.write-log .wlog-line{color:#c3cdd3;font-size:12px}
+.write-foot{color:#9eabb4;font-size:12px;border-top-color:#222b30}
+.write-actions .msg{font-size:12.5px}
+#result3:empty,#keyToolResult:empty::before,.hex-empty{color:#8f9ba4}
+#result3:empty{font-size:13px}
