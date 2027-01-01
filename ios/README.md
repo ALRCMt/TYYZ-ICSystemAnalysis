@@ -6,6 +6,8 @@ iPhone 自带 NFC 不支持 MIFARE Classic，所以 iOS 版只走 **BLE 蓝牙 P
 - App 名称：**Lemont**；Bundle ID：`top.tyyz2415.lemont`
 - 图标：用户提供的 `lemon-cut-favicon.svg` 黑线稿。iOS 图标不允许透明，所以只加了白底，没有其它改动。
 
+<img src="../imgs/lemont-ios-app.png" width="260" alt="Lemont iOS 模拟器（iPhone 16 Pro / iOS 18.5）">
+
 ## 已验证
 
 - GitHub Actions `macos-15-intel` + Xcode 16.4 + iOS 18.5 SDK；Release 真机包 `arm64-apple-ios15.0`，`LC_BUILD_VERSION minos 15.0`，`MinimumOSVersion 15.0`。
