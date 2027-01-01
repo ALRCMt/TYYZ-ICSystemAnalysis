@@ -1,6 +1,12 @@
-# S8 KeyA 分组密码分散假设 — 验证报告
+# 四路搜索 2/4：分组密码分散（findings_crypto.md）
 
-**结论（先看这里）**：在下列**候选主密钥集合**内，**排除了** S8 KeyA 由
+> 数据：2026-11-08 的 6 张卡（`dataset.json`）。
+> 本报告保留当时的四路搜索记录；结论只对 6 张卡负责。后续 15/33 张卡结果见 `README.md` §5.3 / §5.4。
+> 标注 `[待确认]` 的内容需要用新数据或更多样本复核，不是最终结论。
+> 本地路径已脱敏为 `<工作目录>`、`<PCR532目录>`、`<仓库目录>`。
+
+
+**结论（先看这里，[待确认：6 张卡范围]）**：在下列**候选主密钥集合**内，**排除了** S8 KeyA 由
 `DES / 3DES(2-key/3-key) / AES-128/192/256 / SM4` 从卡面字段"分散"出来的任何
 `Sel6(Enc/Dec_K(plaintext)) ⊕ Const` 形式（Const 对 6 张卡共享，可为任意 6 字节）。
 
@@ -71,10 +77,10 @@ S8A_6B  =  Select6( D_K( pt(card) ) )  XOR  C         (方向 D)
 
 复现（约 40 秒）：
 ```powershell
-cd C:\工作面\s89
-& "C:\Users\Lenovo\AppData\Local\Programs\Python\Python312\python.exe" -W ignore crypto_extract.py
-& "C:\Users\Lenovo\AppData\Local\Programs\Python\Python312\python.exe" -W ignore crypto_search.py
-& "C:\Users\Lenovo\AppData\Local\Programs\Python\Python312\python.exe" -W ignore crypto_sm4.py
+cd <工作目录>
+& "python" -W ignore crypto_extract.py
+& "python" -W ignore crypto_search.py
+& "python" -W ignore crypto_sm4.py
 ```
 
 结果文件：`crypto_result.json`、`crypto_sm4_result.json`（均 `hits: []`）。
@@ -87,7 +93,7 @@ cd C:\工作面\s89
 - 6-of-8 全 28 种、6-of-16 的 8 种抽取
 - 任意共享 XOR 常数（含 0）
 - 密钥 = 卡内已知常量 / 通用测试密钥 / PCR532 通用默认密钥 / 本卡 S1·S4A·S4B·UID·出厂数据 的填充组合
-- 与 CONTEXT.md 已排除项（散列截断、CRC、线性/XOR 子集、Java Random 等）**不重复**
+- 与 第二轮已排除项（散列截断、CRC、线性/XOR 子集、Java Random 等）**不重复**
 
 **未覆盖 / 建议**：
 1. 未知私有母密钥的分散（6B Crypto1 / 8B DES / 16B AES 母密钥）——本测试无法证伪；

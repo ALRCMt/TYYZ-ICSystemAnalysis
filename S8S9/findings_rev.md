@@ -1,11 +1,17 @@
-# findings_rev — 二进制分析 + OSINT（rev-osint）
+# 四路搜索 4/4：二进制分析与情报（findings_rev.md）
 
-日期：2026-11-08　预算：~20 min　范围：`C:\工具Tools\PCR532\`（只读，未修改任何文件）
+> 数据：2026-11-08 的 6 张卡（`dataset.json`）。
+> 本报告保留当时的四路搜索记录；结论只对 6 张卡负责。后续 15/33 张卡结果见 `README.md` §5.3 / §5.4。
+> 标注 `[待确认]` 的内容需要用新数据或更多样本复核，不是最终结论。
+> 本地路径已脱敏为 `<工作目录>`、`<PCR532目录>`、`<仓库目录>`。
+
+
+日期：2026-11-08　预算：~20 min　范围：`<PCR532目录>`（只读，未修改任何文件）
 
 ## 一句话结论
 
 **PCR532 软件里既没有 DES/AES/SM4 表，也没有母密钥/分散算法**——它是一个纯"读卡+爆破"工具，
-密钥来源是"爆破"和"联网下载的公开密钥字典"，因此 **S8/S9 的生成算法不可能从该软件反推出来**。
+密钥来源是"爆破"和"联网下载的公开密钥字典"，因此 [待确认] **S8/S9 的生成算法不可能从该软件反推出来**。
 同时，6 张卡的 S8/S9 密钥 **不在** 11MB 公开字典 `libnfc.db` 中，说明它们是**卡/系统独有的**，
 而非来自公开默认字典。
 
@@ -110,7 +116,7 @@
 ## 5. 对整体任务的判断（给 lead）
 
 1. **反向工程 PCR532 → 得到 S8A 算法：此路不通**（软件无密码学实现、无母密钥、无算法）。
-2. S8A **不在公开字典**，但**是 mfoc 爆破出来的**（`Mfoc.tmp` 证据）——说明 S8A 是 6 字节"真密钥精度"的
+2. S8A **不在公开字典**，但 [待确认] **是 mfoc 爆破出来的**（`Mfoc.tmp` 证据）——说明 S8A 是 6 字节"真密钥精度"的
    随机值，与 M1 标准密钥无关，符合"母密钥 + 卡号/UID 分散"的发卡系统设计。
 3. 若继续找算法，正确目标应是：**水控机固件**（离线机内置算法/母密钥）或 **学校发卡系统/PSAM 卡**，
    而不是读卡器软件。读卡器侧**零信息**。
@@ -120,8 +126,8 @@
 ## 6. 复现
 
 ```powershell
-cd C:\工作面\s89
-& C:\Users\Lenovo\AppData\Local\Programs\Python\Python312\python.exe -X utf8 rev_bin_scan.py   > rev_bin_scan.out.txt
-& C:\Users\Lenovo\AppData\Local\Programs\Python\Python312\python.exe -X utf8 rev_strings.py    > rev_strings.out.txt
-& C:\Users\Lenovo\AppData\Local\Programs\Python\Python312\python.exe -X utf8 rev_dict_check.py > rev_dict_check.out.txt
+cd <工作目录>
+& python -X utf8 rev_bin_scan.py   > rev_bin_scan.out.txt
+& python -X utf8 rev_strings.py    > rev_strings.out.txt
+& python -X utf8 rev_dict_check.py > rev_dict_check.out.txt
 ```

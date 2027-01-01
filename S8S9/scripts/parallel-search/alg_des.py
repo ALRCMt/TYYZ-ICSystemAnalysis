@@ -1,6 +1,6 @@
 """Family 4 (bonus): block-cipher key diversification test.
 
-CONTEXT says the remaining plausible direction is DES/3DES/AES/SM4
+第二轮任务前提说，剩余的可能方向 is DES/3DES/AES/SM4
 diversification with an *unknown mother key*.  But if the effective key is a
 card-derived value we already know (S1A, S4A, S4B, factory bytes, UID), the
 scheme is testable.  Exhaustively test:

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""15 张卡上的 S8A 稀疏结构分析（可复现 2026-12-05 的结论）
+"""第三轮：从 dataset33 取原 15 张卡，做 S8A 稀疏结构分析（2026-12-05）
 
 输出：
   1. UID 矩阵秩、各 UID 字节取值数
@@ -11,8 +11,14 @@ import json, os, sys, itertools
 sys.stdout.reconfigure(encoding="utf-8")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA = os.path.join(HERE, "..", "data", "dataset15.json")
-cards = json.load(open(DATA, encoding="utf-8"))["cards"]
+DATA = os.path.join(HERE, "..", "data", "dataset33.json")
+ROUND3_UIDS = {
+    "0C2A17D2", "3714136A", "3779F969", "3CC7E5D1", "3DE6F4C1",
+    "404C47BD", "4CE705D2", "5D3FF8C1", "6D28F5C1", "7AE9B2D2",
+    "BD6BFBC1", "CDA7E3C1", "D036A5F4", "D086ADF4", "ECC9FCD1",
+}
+cards = [c for c in json.load(open(DATA, encoding="utf-8"))["cards"]
+         if c["uid"].upper() in ROUND3_UIDS]
 
 uids = [int(c["uid"], 16) for c in cards]
 keys = [bytes.fromhex(c["s8a"]) for c in cards]

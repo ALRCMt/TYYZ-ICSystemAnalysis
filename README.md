@@ -997,15 +997,15 @@ SHA256： `20EC9676B2D1341561061A46C95191FB3A06A0CEB56CBB3BD2555F48A5F89151`
 
 - 读 UID、读扇区、导出/导入 dump；
 - 改 dump 后写回卡片（CUID/UID 卡）；
-- 自带 `nfc-bin`：`mfocx64.exe`、`mfcuk`、`HardNested` 等，`scripts/crack_s89.py` 就是调它来解 S8/S9 的 KeyA；
-- 自带默认密钥库和云端候选查询（见上面的 S8S9 脚本）。
+- 自带 `nfc-bin`：`mfocx64.exe`、`mfcuk`、`HardNested` 等；`scripts/crack_s89.py` 只用了其中 `mfocx64`/`nfc-list` 的裁剪副本（`scripts\PCR-mini`）来解 S8/S9 的 KeyA；
+- 客户端自带默认密钥库和云端候选查询；**当前 `crack_s89.py` 只调用 `mfocx64`，不跑 GUI 的云端查询步骤**。
 
 下载：
 
 - 官方论坛：<https://www.rfidfans.com/thread/9>（`PCR532.url` 和安装包里都是 `rfidfans.com`）
 - winget 官方包：`winget install -e --id RFIDfans.PCR532`（winget 当前是 `1.0.6.8`，我本地的是 `1.0.6.9`）
 
-脚本默认从 `C:\工具Tools\PCR532` 找 `PN532CardReader.exe`、`nfc-bin\mfocx64.exe` 和 `libnfc.conf`；换目录的话改脚本里的路径
+脚本默认使用仓库里的 `scripts\PCR-mini` 裁剪运行集（只保留 `mfocx64`/`nfc-list`、必需 DLL、`libnfc.conf`（含 `config\libnfc.conf`）、`h.dic`（默认只记录；`--with-hist` 才扫描）、`PN532CardReader.pdb`（0 字节标记文件）；不含 GUI/旧 dump）；不再回退外部 PCR532 目录。
 
 ---
 
@@ -1052,51 +1052,28 @@ python scripts/dump-edit.py in.dump -o out.dump --clear-sectors 2,3
 
 ### S8S9 密钥脚本
 
-`scripts/crack_s89.py` 用来提取水控1（Sector 8/9）的密钥。水控1 的密钥算法尚未破解，所以思路是"先解出一把，再推出四把"：
+`scripts/crack_s89.py` 的流程：
 
-1. 读卡拿到 UID，直接推导出 **S1-3、S4** 的已知密钥；
-2. 交给 **PCR532 客户端自带的 `mfocx64`** 去拿 **S8 或 S9 的一把 KeyA**。真正干活的是 `mfocx64`，脚本本身不实现 Crypto1：
-   - 先用默认密钥 + S1/S4 推导键 + `h.dic` 做全卡认证（这次 206 把）；
-   - 再用已知扇区做 nested；这次是三代非漏洞卡，`probe 0, distance 65439` 直接失败；
-   - `First, try already broken keys` 在原生 mfoc 里是本次运行已破出的 key；厂商版紧接着还有 keystore 工作集（日志：`获取密钥数量：102384，进行优化`），逐把验证 S8；这次在 32.3974% 命中一把 KeyA。
-   - 这个 102384 是厂商版 keystore 的**优化后工作集**，不是 `h.dic`、不是 `libnfc.db`、本次也没有云端查询；厂商没公开它的内部生成/筛选规则。原生 mfoc 的 `brokenKeys` 只是本次已破出的 key，不能和这个 keystore 混为一谈。
-   命中即停；`S8B/S9A/S9B` 是脚本用 T1/T2 异或出来的，不是 mfoc 另外解的。
-3. 按固定异或关系推出全部四把：`S8B=S8A^T2`、`S9A=S8A^T1`、`S9B=S9A^T2`；
-4. 把 S1-3、S4、S8、S9 的密钥自动追加进 `auto_keys\h.dic`（小写、自动去重）。
+1. 读卡拿 UID，按固定公式推出 S1-3、S4 的已知密钥；
+2. 调 `mfocx64`：先用默认密钥和已知密钥认证；nested 失败后，按候选库逐个验证 S8/S9 的 KeyA；
+3. 命中第一个 KeyA 后停止；用 T1/T2 推出其余三把；
+4. 结果追加到 `h.dic`（默认只记录；加 `--with-hist` 才把历史密钥传给 mfoc）；
+5. 默认重新读卡，保存当前目录下的 `<UID>.dump`；`--no-dump` 关闭，`--dump-dir` 指定目录。
 
-默认参数按 **PCR532 GUI 的“一键解卡”同款**走：**64 位 `mfocx64.exe` + `-x 3` + 自动带 `h.dic`**。
-想关掉 `-x 3` 和自动带历史密钥，加 `--legacy`；想试 32 位，加 `--mfoc32`。
+脚本只保留这一种默认模式；运行文件用 `scripts\PCR-mini`，实际读取 `config\libnfc.conf`。依赖 Python 3 + `pywinpty`。
 
-几个特点：
-
-- **实时输出**：用 ConPTY 跑 mfoc，进度一行行显示，不会像重定向那样卡着不动；
-- **命中即停**：第 8/9 扇区第一把 KeyA 出来的瞬间就杀掉 mfoc，不用再等另一个扇区（省一半时间）；
-- **三种模式**：`dict`（默认，GUI 同款：先做已知密钥认证，nested 失败后退回候选库扫描）、`mfcuk` 爆破、`HardNested`；
-- **可对比**：`--legacy`、`--no-x3`、`--no-hist`、`--mfoc32` 可以逐项切换；
-- 依赖 Python 3 + `pywinpty`（`pip install pywinpty`）。
+第四轮 33 张卡线性结构分析见 [S8S9 报告](S8S9/README.md) §5.4。
 
 ```powershell
-# 默认：GUI 同款（64位 mfoc + -x 3 + h.dic），读卡后自动解第一把
-python scripts/crack_s89.py
-
-# 手动指定 UID（不读卡）
-python scripts/crack_s89.py --uid 3DE6F4C1
-
-# 旧行为 / 逐项对比
-python scripts/crack_s89.py --legacy          # 64位 mfocx64、无 -x 3、不带 h.dic
-python scripts/crack_s89.py --no-x3 --no-hist   # 只关 GUI 同款参数
-
-# 换破解方式
-python scripts/crack_s89.py --mode dark     # mfcuk 爆破
-python scripts/crack_s89.py --mode hard     # HardNested
-
-# 只显示 UID 推导出来的已知密钥，不连读卡器
-python scripts/crack_s89.py --uid 3DE6F4C1 --dry-run
+python scripts/crack_s89.py                    # 默认流程
+python scripts/crack_s89.py --with-hist        # 历史密钥也参与扫描
+python scripts/crack_s89.py --uid <8位UID>      # 手动指定 UID
+python scripts/crack_s89.py --dump-dir dumps    # 指定 dump 目录
+python scripts/crack_s89.py --no-dump           # 不保存 dump
+python scripts/crack_s89.py --dry-run           # 只显示已知密钥
 ```
 
-> 脚本依赖 PCR532 的目录结构（`C:\工具Tools\PCR532`，内含 `mfoc.exe`、`mfocx64.exe`、`libnfc.conf` 和密钥库）。  
-> **怎么理解“密钥来源”**：密钥本身仍按发卡系统按 UID 计算来理解，但脚本没有算出这个函数；它实际是从 mfoc 候选库里把结果扫出来的。
-> nested 这次没有成功，库命中也不能反证算法不存在。三代卡 nested 攻击无效，新卡首次扫描可能要十几分钟。
+> 运行集：`scripts\PCR-mini`，裁剪自PCR532（约 2.2 MB；只含 `mfocx64`/`nfc-list`、DLL、两份 `libnfc.conf`、`h.dic`、`PN532CardReader.pdb`）
 
 ---
 
@@ -1217,13 +1194,9 @@ python scripts/crack_s89.py --uid 3DE6F4C1 --dry-run
 </table>
 
 
----
 
-### 挂失卡实验 
-目的：获取卡机身份识别相关信息  
-内容：有意挂失卡片，使用挂失卡在各卡机刷卡查看效果，补办卡后读取数据与原卡对比  
-结论：每台卡机都会检查数据库挂失状态，补办卡与旧卡UID不同，卡号与姓名为同等识别信息  
-> 额外收获：明确部分IC管理端信息 
+
+
 
 ---
 
@@ -1343,6 +1316,7 @@ python scripts/crack_s89.py --uid 3DE6F4C1 --dry-run
 
 内容太多，放在 [S8S9密钥算法逆向专区](S8S9/README.md)  
 这部分问题目前仍然没有解决  
+
 
 ---
 

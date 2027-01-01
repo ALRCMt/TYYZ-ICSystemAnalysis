@@ -5,17 +5,18 @@ crack_s89.py —— 只解 S8/S9 的一把 KeyA，再异或出四把。
 流程:
   1. nfc-list 读 UID（或 --uid 指定）
   2. UID 推导 S1-3 / S4 密钥
-  3. 用 ConPTY 跑 mfoc（默认 GUI 同款：64 位 mfocx64.exe + -x 3 + h.dic），一旦第 8/9 扇区解出 KeyA 就杀掉进程
+  3. 用 ConPTY 跑 mfocx64（默认模式：-x 3；不喂 h.dic），一旦第 8/9 扇区解出 KeyA 就杀掉进程
   4. 用固定异或关系算出 S8A/S8B/S9A/S9B
   5. 把 S1-3 / S4 / S8 / S9 的全部密钥追加进 auto_keys\\h.dic（小写、自动去重）
+  6. 默认用这些密钥重新读卡，把完整 dump 保存为当前目录的 <UID>.dump
 
 用法:
-  python crack_s89.py                    # 默认：GUI 同款（64位 mfoc + -x 3 + h.dic）
-  python crack_s89.py --legacy           # 旧行为：64位 mfocx64，不加 -x 3，不自动带 h.dic
+  python crack_s89.py                    # 默认：64 位 mfocx64 + -x 3（不喂 h.dic）
   python crack_s89.py --uid 3DE6F4C1
-  python crack_s89.py --mode dark        # mfcuk 爆破
-  python crack_s89.py --mode hard        # HardNested
+  python crack_s89.py --with-hist        # 同时给 mfoc 喂 auto_keys/h.dic 历史密钥
   python crack_s89.py --dry-run          # 只算已知密钥
+  python crack_s89.py --no-dump          # 不自动保存 dump
+  python crack_s89.py --dump-dir dumps   # 指定 dump 目录
 """
 import os
 import re
@@ -24,7 +25,6 @@ import time
 import queue
 import codecs
 import argparse
-import atexit
 import subprocess
 import threading
 
@@ -44,7 +44,7 @@ if not sys.stdout.isatty():
 
 T1 = bytes([0x00, 0x01, 0x20, 0x00, 0x00, 0x04])   # S9A = S8A ^ T1
 T2 = bytes([0x60, 0x84, 0x2D, 0x00, 0x00, 0x0C])   # KeyB = KeyA ^ T2
-DEFAULT_PCR = r"C:\工具Tools\PCR532"
+DEFAULT_PCR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PCR-mini")
 
 
 def hex6(b):
@@ -77,6 +77,50 @@ def run_console(cmd, cwd, env, timeout=20):
         return raw.decode("gbk", "replace"), p.returncode
     except Exception as e:
         return str(e), -1
+
+
+def dump_card(pcr, env, uid_hex, known_keys, out_dir, timeout=60):
+    """用已经解出的密钥重新读卡，把完整 dump 写到 out_dir 下的 <UID>.dump。"""
+    exe = os.path.join(pcr, "nfc-bin", "mfocx64.exe")
+    if not os.path.exists(exe):
+        return None, "找不到 %s" % exe
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+    except OSError as e:
+        return None, "建目录失败: %s" % e
+    final_path = os.path.join(out_dir, "%s.dump" % uid_hex.upper())
+    tmp_path = final_path + ".tmp"
+    try:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+    except OSError:
+        pass
+
+    args = ["-x", "3"]
+    for k in known_keys:
+        args += ["-k", hex6(k)]
+    args += ["-O", tmp_path]
+    print("\n[*] 重新读卡生成完整 dump: %s" % final_path)
+    out, rc = run_console([exe] + args, pcr, env, timeout=timeout)
+    if not os.path.exists(tmp_path):
+        return None, "mfoc 没有生成 dump（exit=%s）\n%s" % (rc, (out or "")[-1200:])
+    try:
+        data = open(tmp_path, "rb").read()
+    except OSError as e:
+        return None, "读 dump 失败: %s" % e
+    if len(data) < 1024 or len(data) % 16 != 0:
+        try: os.remove(tmp_path)
+        except OSError: pass
+        return None, "dump 大小异常: %d 字节" % len(data)
+    if data[:4].lower() != bytes.fromhex(uid_hex).lower():
+        try: os.remove(tmp_path)
+        except OSError: pass
+        return None, "dump UID 不匹配: %s" % data[:4].hex().upper()
+    try:
+        os.replace(tmp_path, final_path)
+    except OSError as e:
+        return None, "改名失败: %s" % e
+    return final_path, None
 
 
 def read_uid(pcr):
@@ -216,7 +260,7 @@ def append_hdic(pcr, keys):
 
 
 def kill_leftovers():
-    for name in ("mfocx64.exe", "mfoc.exe", "mfcuk.exe", "libnfc_hardnested.exe"):
+    for name in ("mfocx64.exe",):
         try:
             subprocess.run(["taskkill", "/F", "/IM", name],
                            capture_output=True, timeout=10)
@@ -250,70 +294,31 @@ def make_dict_detector():
     return det
 
 
-def make_detector(pattern, sector_from_buf=False):
-    state = {"sector": 0}
-
-    def det(buf):
-        if sector_from_buf:
-            for m in re.finditer(r"验证第(\d+)扇区", buf):
-                state["sector"] = int(m.group(1))
-        for m in re.finditer(pattern, buf):
-            if not sector_from_buf or state["sector"] >= 8:
-                return (state["sector"], m.group(1).lower())
-        if sector_from_buf:
-            for m in re.finditer(r"Sector\s+(\d+)\s+-\s+Found\s+Key A:\s*([0-9a-fA-F]{12})", buf):
-                sec = int(m.group(1))
-                if sec in (8, 9):
-                    return (sec, m.group(2).lower())
-        return None
-
-    return det
-
-
 def main():
     ap = argparse.ArgumentParser(description="只解 S8/S9 KeyA 并异或出四把")
     ap.add_argument("--uid", help="手动指定 UID（8 位 hex）")
-    ap.add_argument("--mode", choices=["dict", "dark", "hard"], default="dict",
-                    help="dict=字典(默认) / dark=mfcuk爆破 / hard=HardNested")
-    ap.add_argument("--target", choices=["S8", "S9"], default="S9",
-                    help="hard 模式要解哪个扇区")
-    ap.add_argument("--pcr", default=DEFAULT_PCR, help="PCR532 目录")
+    ap.add_argument("--with-hist", action="store_true", help="把 auto_keys\\h.dic 的历史密钥也传给 mfoc（默认不扫描）")
     ap.add_argument("--dry-run", action="store_true", help="只算已知密钥")
-    ap.add_argument("--skip-default", action="store_true", help="mfoc 加 -C：跳过内置的十几万把默认密钥库")
-    ap.add_argument("--force-hard", action="store_true", help="mfoc 加 -F：强制走 HardNested")
-    ap.add_argument("--with-hist", action="store_true",
-                    help="旧参数：legacy 模式下把 auto_keys\\h.dic 加进扫描；GUI 同款默认已带 h.dic")
-    ap.add_argument("--no-hist", action="store_true", help="GUI 同款下不自动带 h.dic")
-    ap.add_argument("--mfoc32", action="store_true", help="强制 32 位 mfoc.exe（GUI 同款默认是 64 位）")
-    ap.add_argument("--mfoc64", action="store_true", help="强制 64 位 mfocx64.exe（默认就是 64 位）")
-    ap.add_argument("--no-x3", action="store_true", help="不加 GUI 的 -x 3 参数")
-    ap.add_argument("--legacy", action="store_true",
-                    help="旧行为：64位 mfocx64、不加 -x 3、默认不带 h.dic")
-    ap.add_argument("--baud", type=int, default=0, help="临时把 libnfc.conf 的波特率改成这个值（如 230400），结束恢复")
+    ap.add_argument("--no-dump", action="store_true", help="解出密钥后不自动重新读卡保存 dump")
+    ap.add_argument("--dump-dir", default=None, help="dump 保存目录（默认当前目录）")
     args = ap.parse_args()
 
-    pcr = args.pcr
+    pcr = DEFAULT_PCR
+    if not os.path.isdir(pcr):
+        print("[!] 找不到本地运行集: %s" % pcr)
+        return 2
+    if not os.path.exists(os.path.join(pcr, "nfc-bin", "mfocx64.exe")):
+        print("[!] 缺少 mfocx64.exe: %s" % os.path.join(pcr, "nfc-bin", "mfocx64.exe"))
+        return 2
+    if not os.path.exists(os.path.join(pcr, "PN532CardReader.pdb")):
+        print("[!] 缺少标记文件: %s（缺少它 mfocx64 会静默退出）" % os.path.join(pcr, "PN532CardReader.pdb"))
+        return 2
     env = dict(os.environ)
-    env["LIBNFC_CONF"] = os.path.join(pcr, "libnfc.conf")
-
-    conf_path = os.path.join(pcr, "libnfc.conf")
-    conf_backup = None
-    if args.baud:
-        try:
-            conf_backup = open(conf_path, encoding="utf-8", errors="replace").read()
-            new_conf = re.sub(r"(pn532_uart:[^:]+:)\d+", r"\g<1>%d" % args.baud, conf_backup)
-            open(conf_path, "w", encoding="utf-8").write(new_conf)
-            print("[i] 临时把 libnfc.conf 波特率改成 %d" % args.baud)
-            def _restore_conf():
-                try:
-                    open(conf_path, "w", encoding="utf-8").write(conf_backup)
-                    print("\n[i] 已恢复 libnfc.conf")
-                except Exception:
-                    pass
-            atexit.register(_restore_conf)
-        except Exception as e:
-            print("[!] 改 libnfc.conf 失败: %s" % e)
-            conf_backup = None
+    # 这个 PCR 版本实际读的是 config/libnfc.conf；根目录那份只作兼容
+    conf_path = os.path.join(pcr, "config", "libnfc.conf")
+    if not os.path.exists(conf_path):
+        conf_path = os.path.join(pcr, "libnfc.conf")
+    env["LIBNFC_CONF"] = conf_path
 
     card_uid = None if args.dry_run else read_uid(pcr)
     if args.uid:
@@ -338,97 +343,38 @@ def main():
 
     k1, s4a, s4b = derive_keys(uid)
     print("")
-    print("UID: %s   模式: %s" % (spaced(uid), args.mode))
+    print("UID: %s   模式: 默认" % spaced(uid))
     print("已知: S1 %s | S4A %s | S4B %s" % (hex6(k1), hex6(s4a), hex6(s4b)))
 
     if args.dry_run:
         print("\n[DryRun] 只算已知密钥")
         return 0
 
-    found = None
-
-    if args.mode == "dict":
-        gui_mode = not args.legacy
-        if gui_mode:
-            exe_name = "mfoc.exe" if args.mfoc32 else "mfocx64.exe"
-        else:
-            exe_name = "mfocx64.exe"
-        exe = os.path.join(pcr, "nfc-bin", exe_name)
+    exe_name = "mfocx64.exe"
+    exe = os.path.join(pcr, "nfc-bin", exe_name)
+    mfoc_args = ["-x", "3"]
+    mfoc_args += ["-k", hex6(k1), "-k", hex6(s4a), "-k", hex6(s4b)]
+    if args.with_hist:
         hdic = os.path.join(pcr, "auto_keys", "h.dic")
+        try:
+            with open(hdic, encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    k = line.strip()
+                    if re.fullmatch(r"[0-9a-fA-F]{12}", k):
+                        mfoc_args += ["-k", k]
+        except OSError:
+            pass
+    mfoc_args += ["-O", os.path.join(pcr, "out.mfd")]
 
-        mfoc_args = []
-        if gui_mode and not args.no_x3:
-            mfoc_args += ["-x", "3"]          # GUI 一键解卡的隐藏性能参数
-        mfoc_args += ["-k", hex6(k1), "-k", hex6(s4a), "-k", hex6(s4b)]
-        if args.skip_default:
-            mfoc_args += ["-C", "1"]          # 这个版本的 -C 要带参数，否则会吃掉后面的 -O
-        if args.force_hard:
-            mfoc_args.append("-F")
-
-        use_hist = (not args.no_hist) if gui_mode else args.with_hist
-        if use_hist and os.path.exists(hdic):
-            if gui_mode:
-                # GUI 实际是把 h.dic 的每一行都作为 -k 传进去（不是 -H 文件）
-                try:
-                    with open(hdic, encoding="utf-8", errors="ignore") as f:
-                        for line in f:
-                            k = line.strip()
-                            if re.fullmatch(r"[0-9a-fA-F]{12}", k):
-                                mfoc_args += ["-k", k]
-                except OSError:
-                    pass
-            else:
-                mfoc_args += ["-f", hdic]
-
-        mfoc_args += ["-O", os.path.join(pcr, "out.mfd")]
-        print("\n[*] 跑字典: %s %s" % (exe_name, " ".join(mfoc_args)))
-        if gui_mode:
-            print("    GUI 同款：64位 mfocx64 + -x 3 + h.dic（逐条 -k）%s" % ("（已关闭）" if (args.no_x3 or args.no_hist) else ""))
-        print("    流程：默认/已知密钥认证 → nested → 失败后退回 already broken keys 候选库扫描")
-        print("    实时输出；第 8/9 扇区第一个 KeyA 出来就停（mfoc 固定先扫 S8，拿到任意一把即可推出四把）")
-        print("    ---- mfoc 输出开始 ----")
-        det = make_dict_detector()
-        found, buf = stream_pty(exe, mfoc_args, pcr, env, det)
-
-    elif args.mode == "dark":
-        exe = os.path.join(pcr, "nfc-bin", "mfcuk.exe")
-        mfcuk_args = ["-C", "-R", "8:A", "-v", "2", "-w", "6", "-s", "250", "-S", "250"]
-        print("\n[*] 爆破 S8 KeyA: mfcuk -C -R 8:A")
-        sys.stdout.flush()
-        det = make_detector(r"recovered KEY\s*:\s*\[([0-9a-fA-F]{12})\]")
-        found, buf = stream_pty(exe, mfcuk_args, pcr, env, det)
-
-    else:
-        block = "32" if args.target == "S8" else "36"
-        exe = os.path.join(pcr, "nfc-bin", "libnfc_hardnested.exe")
-        cands = [
-            (k1, 4, "S1 KeyA"),
-            (s4a, 16, "S4 KeyA"),
-            (bytes.fromhex("FFFFFFFFFFFF"), 0, "默认 FF KeyA"),
-        ]
-        det = make_detector(r"Key\s*=\s*\[([0-9a-fA-F]{12})\]")
-        for key, blk, name in cands:
-            print("\n[*] HardNested %s KeyA（块 %s），已知 %s" % (args.target, block, name))
-            sys.stdout.flush()
-            t0 = time.time()
-            found, buf = stream_pty(exe, [hex6(key), str(blk), "A", block, "A"], pcr, env, det)
-            if found:
-                break
-            if time.time() - t0 > 120:
-                break
-            print("[i] 这把已知 key 不对，换下一把")
-
+    print("\n[*] 跑默认模式: %s %s" % (exe_name, " ".join(mfoc_args)))
+    print("    流程：默认/已知密钥认证 → nested → 失败后退回 already broken keys 候选库扫描")
+    print("    实时输出；第 8/9 扇区第一个 KeyA 出来就停")
+    print("    ---- mfoc 输出开始 ----")
+    found, buf = stream_pty(exe, mfoc_args, pcr, env, make_dict_detector())
     kill_leftovers()
 
     if not found or not found[1]:
         print("\n[!] 没解出密钥")
-        print("  - 字典没命中: 换 --mode dark 或 --mode hard")
-        if conf_backup is not None:
-            try:
-                open(conf_path, "w", encoding="utf-8").write(conf_backup)
-                print("[i] 已恢复 libnfc.conf")
-            except Exception:
-                pass
         return 1
 
     if found[0] == "summary":
@@ -447,16 +393,8 @@ def main():
             return 1
         blank = all(x == b"\xff" * 6 for x in (s8a, s8b, s9a, s9b))
         print("\n[+] 第一阶段就找到了 S8/S9 密钥（不需要破解）%s" % ("——这是空白/未加密卡，全部是 FF" if blank else ""))
-    elif found[0] == "dict":
-        sector, key_hex = found[1], found[2]
-        print("\n[+] 第 %d 扇区 KeyA = %s，已停止" % (sector, key_hex))
-        kb = bytes.fromhex(key_hex)
-        s8a = xor6(kb, T1) if sector == 9 else kb
-        s8b = xor6(s8a, T2)
-        s9a = xor6(s8a, T1)
-        s9b = xor6(s9a, T2)
     else:
-        sector, key_hex = found
+        sector, key_hex = found[1], found[2]
         print("\n[+] 第 %d 扇区 KeyA = %s，已停止" % (sector, key_hex))
         kb = bytes.fromhex(key_hex)
         s8a = xor6(kb, T1) if sector == 9 else kb
@@ -478,12 +416,17 @@ def main():
         print("\n[+] 已写入 h.dic: %s" % ", ".join(added))
     else:
         print("\n[+] h.dic 里已有这些密钥，未重复写入")
-    if conf_backup is not None:
-        try:
-            open(conf_path, "w", encoding="utf-8").write(conf_backup)
-            print("[i] 已恢复 libnfc.conf")
-        except Exception:
-            pass
+
+    if not args.no_dump:
+        dump_dir = os.path.abspath(args.dump_dir) if args.dump_dir else os.getcwd()
+        dump_path, dump_err = dump_card(
+            pcr, env, uid_hex, [k1, s4a, s4b, s8a, s8b, s9a, s9b], dump_dir
+        )
+        if dump_path:
+            print("[+] dump 已保存: %s" % dump_path)
+        else:
+            print("[!] dump 保存失败: %s" % dump_err)
+
     return 0
 
 

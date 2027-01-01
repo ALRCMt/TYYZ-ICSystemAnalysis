@@ -11,12 +11,16 @@
 
 ```
 S8S9/
+├─ findings_*.md         # 第二轮四路搜索报告
+├─ round3.md             # 第三轮详细报告
+├─ round4.md             # 第四轮详细报告
 ├─ data/
-│  └─ dataset15.json      # 15 张卡的 UID → S8A 数据集
+│  └─ dataset33.json     # 33 张卡当前数据集
 └─ scripts/
    ├─ README.md           # 本文件
-   ├─ sparse_candidates.py# 15 张卡稀疏结构分析（可复现）
-   └─ parallel-search/                # 四路并行搜索的脚本、报告、日志（旧目录名 s89，与 S8S9 重复，已改名）
+   ├─ sparse_candidates.py# 第三轮：从 dataset33 取原 15 张卡分析
+   ├─ round4_linear33.py  # 第四轮线性结构分析
+   └─ parallel-search/    # 第二轮脚本和日志
 ```
 
 ---
@@ -32,32 +36,33 @@ S8S9/
 ## 快速开始
 
 ```powershell
-# 复现 15 张卡上的核心结论：
-# UID 矩阵秩、每个 S8A bit 的 ≤3 稀疏候选、哪些 bit 只依赖 UID 某字节
+# 第三轮：15 张卡结构分析（脚本从 dataset33 取原 15 张）
 python S8S9/scripts/sparse_candidates.py
+
+# 第四轮：33 张卡线性结构分析
+python S8S9/scripts/round4_linear33.py
 ```
 
-预期输出（节选）：
-
-```
-样本数: 15
-UID 矩阵秩: 15
-有 <=3 表示的 bit: 34/48
-UID 字节3: 11 个 bit 只依赖它
-（byte1/byte2 全不同 → 空成立；byte0 证据弱；只有 byte3 是真实信号）
-```
+脚本会打印 UID 矩阵秩、仿射一致性、最小权重分布和 ≤3 稀疏覆盖；结果见主文档 §5.3 / §5.4
 
 ---
 
 ## 脚本分组
 
-### 1. 最新一轮：15 张卡结构分析
+### 1. 第三轮：15 张卡结构分析（2026-12-05）
 
 | 脚本 | 作用 | 结论 |
 |---|---|---|
 | `sparse_candidates.py` | 枚举每个 S8A bit 的 ≤3 稀疏 XOR 表示；做函数依赖测试 | 34/48 bit 可稀疏表示；11 bit 只依赖 UID byte3 |
 
-### 2. 多智能体轮（`parallel-search/`，2026-11-08）
+### 2. 第四轮：33 张卡线性结构分析（2027-01-01）
+
+| 脚本 | 作用 | 结论 |
+|---|---|---|
+| `round4_linear33.py` | 48 bit 仿射一致性、最小权重解、≤3 稀疏覆盖、随机对照 | 48/48 bit 与 UID+常数仿射一致；秩 24（9 个自由维数），模型不唯一；32/48 bit 权重 1 |
+
+### 3. 第二轮：四路并行搜索（2026-11-08）
+
 
 以下脚本都在 `parallel-search/` 目录里，表里省略了目录前缀。
 
@@ -68,33 +73,15 @@ UID 字节3: 11 个 bit 只依赖它
 | PRNG | `prng_search.py`, `prng_lcg.py`, `prng_arith.py`, `prng_xorsubset.py`, `prng_diff.py`, `prng_seedbytes.py`, `prng_lib.py` | PRNG、LCG 递推、TEA、哈希、XOR 子集 | 0 命中 |
 | 逆向 | `rev_bin_scan.py`, `rev_strings.py`, `rev_dict_check.py` | 扫 PCR532 二进制的密码学常量、查字典 | 软件无算法/母密钥；密钥不在字典 |
 
-每个方向的详细报告：`parallel-search/findings_alg.md`、`parallel-search/findings_crypto.md`、`parallel-search/findings_prng.md`、`parallel-search/findings_rev.md`。
+每个方向的详细报告：`../findings_alg.md`、`../findings_crypto.md`、`../findings_prng.md`、`../findings_rev.md`
 
----
-
-
-
-## 解卡脚本（不在本目录）
-
-真正解 S8/S9 的是仓库根目录的 `scripts/crack_s89.py`：
-
-```
-nfc-list 读 UID → 算出同卡已知扇区密钥
-→ 调用 PCR532 的 mfoc（默认 64 位）
-→ 先做已知密钥认证/nested；三代卡 nested 失败
-→ 退回 already broken keys，扫候选库（本次 102,384 把）
-→ 命中任一 S8/S9 KeyA 即停 → T1/T2 异或出四把 → 追加 h.dic
-```
-
-- **密钥本身按发卡系统按 UID 计算理解**；但脚本不实现算法，实际 KeyA 来自 mfoc 候选库扫描；
-- 库命中不代表算法不存在；
-- nested / HardNested 只是备用方式，三代卡用不上。
+> 当时只有 6 张卡的样本量  
 
 ---
 
 ## 拿到更多卡之后
 
-1. 把新卡加进 `S8S9/data/dataset15.json`（格式：`{"cards":[{"uid":"...","s8a":"..."}]}`）；
-2. 重跑 `sparse_candidates.py`，看稀有候选是否收敛；
-3. 卡数到 20 / 22 / 25 / 33 时分别对应 ≤3 / ≤4 / ≤5 / 全线性模型的求解门槛，详见主文档 §5.3。
+1. 把新卡加进 `S8S9/data/dataset33.json`（格式：`{"cards":[{"uid":"...","s8a":"..."}]}`）；
+2. 重跑 `round4_linear33.py`，检查 UID+常数矩阵秩是否上升；
+3. 求解门槛看矩阵秩，不是卡数；详见主文档 §5.3 / §5.4
 
