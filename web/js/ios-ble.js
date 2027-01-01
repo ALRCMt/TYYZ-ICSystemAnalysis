@@ -242,6 +242,8 @@
     if(foot) foot.textContent = "用蓝牙连接 PN532 BLE 读卡器（如 PCR532 Pro 蓝牙版 / HM-10 / HC-08）；连接后可读卡，并在「写卡」页写回实体卡。";
   }
   if(btnConnect) btnConnect.textContent = "连接蓝牙设备";
+  const emptyHint = document.querySelector("#appEmpty > span:last-child");
+  if(emptyHint) emptyHint.textContent = "连接蓝牙 PN532 读卡器开始读卡";
   if(writeHint) writeHint.textContent = "写卡需要先在「读卡」页连接蓝牙读卡器。iPhone 自带 NFC 不支持 MIFARE Classic，本 App 只走蓝牙读卡器。";
   if(writeMeta) writeMeta.textContent = "需蓝牙读卡器";
   setHeader("蓝牙未连接");
