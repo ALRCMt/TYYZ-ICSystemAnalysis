@@ -3,8 +3,11 @@
 iPhone 自带 NFC 不支持 MIFARE Classic，所以 iOS 版只走 **BLE 蓝牙 PN532 读卡器**（PCR532 Pro 蓝牙版 / HM-10 / HC-08 等 BLE 串口）。界面复用 `web/`，读卡/写卡/密钥逻辑复用网页；iOS 原生只做 CoreBluetooth 串口桥（`BleManager.swift`）和 WKWebView 壳。
 
 - 最低系统：**iOS 15.0**（二进制 `minOS 15.0`，arm64）
+- 当前版本：`1.0.1`（build 2）
 - App 名称：**Lemont**；Bundle ID：`top.tyyz2415.lemont`
-- 图标：用户提供的 `lemon-cut-favicon.svg` 黑线稿。iOS 图标不允许透明，所以只加了白底，没有其它改动。
+- 图标：用户提供的 `lemon-cut-favicon.svg` 黑线稿 + 柠檬黄底 `#F4D46F`（iOS 不允许透明底）。已按实际图形边界居中：内容最大边占画布 78%，左右/上下留边约 117/112px（1024 画布），不再偏心。
+
+<img src="../imgs/lemont-ios-icon.png" width="96" alt="iOS 图标">
 
 <img src="../imgs/lemont-ios-app.png" width="260" alt="Lemont iOS 模拟器（iPhone 16 Pro / iOS 18.5）">
 
