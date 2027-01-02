@@ -24,7 +24,7 @@
 
 - JDK 17 + Gradle 8.x / Android Studio；Android SDK 34、Build-Tools 34.0.0；
 - 首次构建需联网（Gradle 依赖 + JitPack 的 `usb-serial-for-android`）；
-- 当前版本 `1.4`（versionCode 14），App 标签「Lemont」。
+- 当前版本 `1.4.1`（versionCode 15），App 标签「Lemont」。
 
 ```bash
 cd android

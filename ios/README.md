@@ -17,7 +17,7 @@ iPhone 自带 NFC 不支持 MIFARE Classic，因此未接入；界面复用 `web
 
 ## 构建
 
-- 最低 iOS 15.0（arm64）；当前版本 `1.0.1`（build 2），App 标签「Lemont」；
+- 最低 iOS 15.0（arm64）；当前版本 `1.4.1`（build 15），App 标签「Lemont」；
 - 构建在 GitHub Actions `.github/workflows/ios.yml`（`macos-15-intel`、Xcode 16.4、XcodeGen），产物为未签名 IPA；
 - 本地 macOS 需先 `brew install xcodegen`。
 
