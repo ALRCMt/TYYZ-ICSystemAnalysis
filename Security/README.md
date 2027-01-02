@@ -1,22 +1,4 @@
-# 用户端越权漏洞（未修复）
-
-> 2026-12 小食堂收入聚合验算见 [canteen_dec2026.md](canteen_dec2026.md)。该统计只保留聚合结果，不保存姓名、卡号、余额或单笔流水。
-
-## 通用代理层
-
-- [proxy_pool.py](../inner-security/proxy_pool.py)：Python 请求级代理池，支持每代理独立限速、失败轮转、指数退避重试；
-- [proxy_relay.py](../inner-security/proxy_relay.py)：本地 HTTP 代理中转，把多个上游合并成一个代理入口，供不会并发/换代理的脚本直接使用；
-- [v2n_okk.py](../inner-security/v2n_okk.py)：从本机 V2N 的 OKK 订阅生成多节点 sing-box 配置，并可启动本地多端口代理。
-
-```powershell
-# 1. 启动 V2N 的 OKK 节点（端口 21200 起）
-python inner-security/v2n_okk.py --config C:\工作面\okk_run\config.json --start
-
-# 2. 可选：把多节点合并成本地单代理
-python inner-security/proxy_relay.py --listen 127.0.0.1:20888 --upstreams http://127.0.0.1:21200,http://127.0.0.1:21201
-```
-
-之后任何支持 HTTP 代理的脚本都可以直接使用 `http://127.0.0.1:20888`。Python 脚本如果需要请求级重试，可直接使用 `proxy_pool.ProxyPool`。
+# 用户端越权漏洞
 
 > 记录时间：2026-12-05
 > 状态：**未修复**
