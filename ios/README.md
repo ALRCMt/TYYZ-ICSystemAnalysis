@@ -31,6 +31,7 @@ open Lemont.xcodeproj   # 选择开发团队后 Run
 
 - App 只保留 BLE 蓝牙读卡器入口；只走 BLE 串口（HM-10 / HC-08 等），不含 USB OTG 和经典 SPP 蓝牙。
 - 写卡范围：S0、S1–3、S4、S8/S9、空闲扇区；尾块可选、S0 可选，逐块日志。
+- 姓名最多 3 个汉字（S1 块 4 字节 5–10，GBK 6 字节）；超长保存会报错，不截断写入。
 - S4 / S8 / S9 尾块用 **KeyB** 写（KeyA 被拒会自动重试 KeyB）；S1–3 / S0 尾块用 KeyA。
 - 空白 CUID（全 FF、S8/S9 密钥已知）可整卡写：S0 UID 最后写，写完断电重放。非 FF 密钥的 CUID 需当前密钥；S0 目前只试 FF；普通卡 UID 不可写。
 - 真实 iPhone + BLE 读卡器读写仍需实机测试；CI 已验证编译、模拟器启动和 Web 模拟桥。

@@ -48,6 +48,7 @@ function parseCard(d){
   r.info.role   = b40[4];
   r.info.name = "";
   try{
+    // 姓名区：S1 B4 字节 5–10 共 6 字节，最多 3 个汉字（11–12 为填充）
     r.info.name = new TextDecoder("gbk").decode(new Uint8Array(b40.slice(5,11))).replace(/\0/g,"").trim();
   }catch(e){}
   r.info.openDate = `20${String(b41[0]).padStart(2,"0")}-${String(b41[1]).padStart(2,"0")}-${String(b41[2]).padStart(2,"0")}`;

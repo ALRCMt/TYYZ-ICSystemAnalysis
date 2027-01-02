@@ -151,13 +151,18 @@ function edSetNewCardTime(d, str){
   }
 }
 
+const S1_NAME_BYTES = 6;   // S1 B4 字节 5–10：姓名区，最多 3 个汉字
+
 function edSetInfo(d, name, cardno, role, dateStr){
   const b0 = Array.from(edBlk(d,1,0));
   const b1 = Array.from(edBlk(d,1,1));
   if(name){
     const nb = gbkEncode(name);
-    const use = nb.slice(0, 8);   // 超长直接截断到 8 字节
-    for(let i=0;i<8;i++) b0[5+i] = i < use.length ? use[i] : 0x20;
+    if(nb.length > S1_NAME_BYTES){
+      throw new Error("姓名最多 3 个汉字（GBK " + S1_NAME_BYTES + " 字节），当前 " + nb.length + " 字节");
+    }
+    for(let i=0;i<S1_NAME_BYTES;i++) b0[5+i] = i < nb.length ? nb[i] : 0x20;
+    b0[11] = 0x20; b0[12] = 0x20;   // 11–12 为填充，真实样本恒为 20 20
   }
   if(cardno !== null && cardno !== undefined){
     const cn = edClamp(cardno, 0, 0xFFFFFF, 0);

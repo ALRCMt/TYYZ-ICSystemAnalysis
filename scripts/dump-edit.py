@@ -108,11 +108,11 @@ def parse_year_month(s):
 
 
 def name_to_bytes(name):
-    """姓名：GBK 编码，最多 8 字节，不足补 0x20"""
+    """姓名：GBK 编码，最多 6 字节（最多 3 个汉字），不足补 0x20"""
     b = name.encode("gbk")
-    if len(b) > 8:
-        raise ValueError("姓名 GBK 编码后超过 8 字节（约 4 个汉字）")
-    return b + b"\x20" * (8 - len(b))
+    if len(b) > 6:
+        raise ValueError("姓名 GBK 编码后超过 6 字节（最多 3 个汉字）")
+    return b + b"\x20" * (6 - len(b))
 
 
 # ---------------- 各区块写入 ----------------
@@ -287,7 +287,8 @@ def set_info(d, name=None, cardno=None, role=None, date=None):
     b1 = bytearray(blk(d, 1, 1))
     if name is not None:
         try:
-            b0[5:13] = name_to_bytes(name)
+            b0[5:11] = name_to_bytes(name)
+            b0[11:13] = b"\x20\x20"   # 11–12：填充，真实样本恒为 20 20
         except UnicodeEncodeError:
             raise ValueError("姓名无法用 GBK 编码")
     if cardno is not None:
@@ -334,7 +335,7 @@ def show(d):
     cardno = (b0[1] << 16) | (b0[2] << 8) | b0[3]
     name = ""
     try:
-        name = b0[5:13].decode("gbk", "replace").strip()
+        name = b0[5:11].decode("gbk", "replace").strip()
     except Exception:
         pass
     print(f"UID          : {d[0:4].hex(' ').upper()}")
@@ -415,7 +416,7 @@ def main():
     g2.add_argument("--topup", type=float, help="模拟充值金额（元）")
 
     g3 = ap.add_argument_group("卡面信息")
-    g3.add_argument("--name", help="姓名（GBK，最多 8 字节）")
+    g3.add_argument("--name", help="姓名（GBK，最多 3 个汉字 / 6 字节）")
     g3.add_argument("--cardno", type=int, help="卡号（十进制）")
     g3.add_argument("--role", help="级别，如 9 或 0x09")
     g3.add_argument("--date", help='开卡日期 "YYYY-MM-DD"')
