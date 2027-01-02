@@ -11,6 +11,11 @@
     const uid = Array.from(lastReadDump.slice(0,4))
       .map(b => b.toString(16).toUpperCase().padStart(2,"0")).join("");
     const name = "dump-" + (uid || "card") + ".dump";
+    // 手机 App 内 WebView 不支持 blob 下载：交给原生保存对话框
+    if(window.savePhoneDump && window.savePhoneDump(name, lastReadDump, "read")){
+      if(typeof log === "function") log("请选择保存位置…");
+      return;
+    }
     const blob = new Blob([lastReadDump], { type: "application/octet-stream" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);

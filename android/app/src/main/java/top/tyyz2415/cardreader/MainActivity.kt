@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     companion object {
         private const val ACTION_USB_PERMISSION = "top.tyyz2415.cardreader.USB_PERMISSION"
         private const val FILE_CHOOSER_REQUEST = 1001
+        private const val SAVE_DOCUMENT_REQUEST = 1002
     }
 
     private lateinit var webView: WebView
@@ -51,6 +52,7 @@ class MainActivity : Activity() {
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var pageReady = false
     private var pendingDump: Pair<String, String>? = null
+    private var pendingSaveDoc: Pair<String, ByteArray>? = null
 
     @Volatile private var usbConnected = false
     @Volatile private var usbBusy = false
@@ -126,6 +128,7 @@ class MainActivity : Activity() {
         }
         webView.addJavascriptInterface(Bridge(), "AndroidNfc")
         webView.addJavascriptInterface(UsbBridge(), "AndroidUsb")
+        webView.addJavascriptInterface(FileBridge(), "AndroidFile")
         webView.loadUrl("file:///android_asset/index.html")
         setContentView(webView)
         handleOpenIntent(intent)
@@ -139,6 +142,42 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SAVE_DOCUMENT_REQUEST) {
+            val pending = pendingSaveDoc
+            pendingSaveDoc = null
+            if (pending == null) return
+            val name = pending.first
+            val bytes = pending.second
+            val uri = data?.data
+            if (resultCode != RESULT_OK || uri == null) {
+                webView.evaluateJavascript("window.onPhoneFileSaveCancelled && window.onPhoneFileSaveCancelled()", null)
+                return
+            }
+            Thread {
+                try {
+                    val out = contentResolver.openOutputStream(uri)
+                        ?: throw IOException("无法打开输出文件")
+                    out.use { it.write(bytes) }
+                    runOnUiThread {
+                        Toast.makeText(this, "已保存：$name", Toast.LENGTH_SHORT).show()
+                        webView.evaluateJavascript(
+                            "window.onPhoneFileSaved && window.onPhoneFileSaved(" + JSONObject.quote(name) + ")",
+                            null
+                        )
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        val msg = e.message ?: e.toString()
+                        Toast.makeText(this, "保存失败：$msg", Toast.LENGTH_LONG).show()
+                        webView.evaluateJavascript(
+                            "window.onPhoneFileSaveError && window.onPhoneFileSaveError(" + JSONObject.quote(msg) + ")",
+                            null
+                        )
+                    }
+                }
+            }.start()
+            return
+        }
         if (requestCode == FILE_CHOOSER_REQUEST) {
             val cb = fileChooserCallback
             fileChooserCallback = null
@@ -200,6 +239,59 @@ class MainActivity : Activity() {
         webView.evaluateJavascript(js, null)
     }
 
+    /** 系统「另存为」：把 WebView 传来的 hex 数据保存为 dump 文件 */
+    private fun beginSaveDump(name: String, hex: String) {
+        if (pendingSaveDoc != null) {
+            Toast.makeText(this, "正在保存上一个文件，请稍候", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val bytes = hexToBytesAny(hex)
+        if (bytes == null || bytes.isEmpty()) {
+            val msg = "没有可保存的数据"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            webView.evaluateJavascript(
+                "window.onPhoneFileSaveError && window.onPhoneFileSaveError(" + JSONObject.quote(msg) + ")",
+                null
+            )
+            return
+        }
+        val safeName = sanitizeDumpName(name)
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE, safeName)
+        }
+        pendingSaveDoc = safeName to bytes
+        try {
+            startActivityForResult(intent, SAVE_DOCUMENT_REQUEST)
+        } catch (e: Exception) {
+            pendingSaveDoc = null
+            val msg = "无法打开保存对话框：" + (e.message ?: e.toString())
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            webView.evaluateJavascript(
+                "window.onPhoneFileSaveError && window.onPhoneFileSaveError(" + JSONObject.quote(msg) + ")",
+                null
+            )
+        }
+    }
+
+    private fun sanitizeDumpName(name: String): String {
+        var s = name.trim().replace(Regex("[/\\\\:*?\"<>|]"), "_")
+        if (s.isEmpty()) s = "dump.dump"
+        if (!s.endsWith(".dump", ignoreCase = true) && !s.endsWith(".bin", ignoreCase = true)) s += ".dump"
+        return s
+    }
+
+    private fun hexToBytesAny(hex: String): ByteArray? {
+        val s = hex.trim()
+        if (s.isEmpty() || s.length % 2 != 0) return null
+        return try {
+            ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        } catch (_: NumberFormatException) {
+            null
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         try {
@@ -226,6 +318,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         pendingUsbPermission = null
+        pendingSaveDoc = null
         try {
             fileChooserCallback?.onReceiveValue(null)
         } catch (_: Exception) {
@@ -560,6 +653,18 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun startWrite(payloadJson: String) {
             runOnUiThread { beginUsbWrite(payloadJson) }
+        }
+
+        @JavascriptInterface
+        fun ping(): String = "ok"
+    }
+
+    /** 文件保存桥：window.AndroidFile（系统「另存为」对话框） */
+    inner class FileBridge {
+
+        @JavascriptInterface
+        fun saveDump(name: String, hex: String) {
+            runOnUiThread { beginSaveDump(name, hex) }
         }
 
         @JavascriptInterface

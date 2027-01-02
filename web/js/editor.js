@@ -487,6 +487,11 @@ document.getElementById("btnEditDownload").addEventListener("click", () => {
   let fileName = document.getElementById("e_filename").value.trim();
   if(!fileName) fileName = "out.dump";
   if(!/\.(dump|bin)$/i.test(fileName)) fileName += ".dump";
+  // 手机 App 内 WebView 不支持 blob 下载：交给原生保存对话框
+  if(window.savePhoneDump && window.savePhoneDump(fileName, editBytes, "edit")){
+    edMsg("请选择保存位置…");
+    return;
+  }
   const blob = new Blob([editBytes], {type:"application/octet-stream"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);

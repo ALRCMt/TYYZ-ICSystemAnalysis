@@ -42,4 +42,5 @@ gradle assembleDebug
 - 卡 UID 与 dump 不一致时：S1–4 先按 dump UID 推导密钥，失败后按当前卡 UID 推导（S8/S9 不推），最后回退空白卡 FF。
 - 外接读卡器目前只走 USB OTG 串口，不含蓝牙；多个串口设备默认选第一个。
 - 编辑页「载入 dump」使用系统文件选择器（WebChromeClient 已实现）；文件管理器里长按 `.dump` 可选「用 Lemont 打开」（ACTION_VIEW，视文件管理器是否暴露扩展名）。
+- 「下载 dump / 下载 .dump」走系统「另存为」对话框（ACTION_CREATE_DOCUMENT），可选择保存位置；桌面网页仍由浏览器下载。
 - USB 读/写实机仍需测试；网页 App 模式流程已用模拟桥验证。

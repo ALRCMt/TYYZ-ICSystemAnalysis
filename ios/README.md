@@ -12,6 +12,7 @@ iPhone 自带 NFC 不支持 MIFARE Classic，因此未接入；界面复用 `web
 2. 点 **读取卡片**，把卡放到读卡器上；读到后自动载入「写卡」页。
 3. 修改后先 **保存修改**，再 **写入到卡片**。
 4. 编辑页「载入 dump」使用系统文件选择器；「文件」App 里打开/分享 `.dump` 可选「用 Lemont 打开」。
+5. 读卡页或编辑页点「下载 dump / 下载 .dump」时，用系统「存储到文件」对话框选择保存位置。
 
 > `Lemont-unsigned.ipa` 未签名：用 Sideloadly / AltStore 自备 Apple ID 或证书签名安装，或 TrollStore 侧载（视 iOS 版本支持）。
 

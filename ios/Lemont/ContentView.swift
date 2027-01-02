@@ -105,7 +105,10 @@ private struct WebView: UIViewRepresentable {
           }
         };
         window.IosFile = {
-          pickDump: function(){ window.webkit.messageHandlers.iosFile.postMessage({op:"pick"}); }
+          pickDump: function(){ window.webkit.messageHandlers.iosFile.postMessage({op:"pick"}); },
+          saveDump: function(name, hex){
+            window.webkit.messageHandlers.iosFile.postMessage({op:"save", name:String(name), hex:String(hex)});
+          }
         };
         """
         controller.addUserScript(WKUserScript(source: bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -151,6 +154,10 @@ private struct WebView: UIViewRepresentable {
                 let body = message.body as? [String: Any]
                 if (body?["op"] as? String) == "pick" {
                     presentDocumentPicker()
+                } else if (body?["op"] as? String) == "save" {
+                    let name = (body?["name"] as? String) ?? "dump.dump"
+                    let hex = (body?["hex"] as? String) ?? ""
+                    docModel.saveDump(name: name, hex: hex)
                 }
                 return
             }
