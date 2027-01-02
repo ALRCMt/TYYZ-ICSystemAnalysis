@@ -2,7 +2,7 @@ name: Build iOS BLE app
 
 on:
   push:
-    branches: [ios-ble]
+    branches: [main, ios-ble]
     paths:
       - "ios/**"
       - "web/**"
