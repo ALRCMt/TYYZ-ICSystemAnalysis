@@ -83,6 +83,24 @@
     return k;
   }
 
+  function sameUid4(a, b){
+    const x = Array.from(a || []).slice(0,4);
+    const y = Array.from(b || []).slice(0,4);
+    return x.length === 4 && y.length === 4 && x.every((v,i) => v === y[i]);
+  }
+
+  /* UID 不一致时的二级密钥：仅 S1–4 可按当前卡 UID 推导；S8/S9 密钥与 UID 无关，不推 */
+  function cardUidKeys(sector, cardUid){
+    const u = Array.from(cardUid || []).slice(0,4);
+    if(u.length !== 4) return null;
+    if(sector >= 1 && sector <= 3){
+      const k = deriveS123(u);
+      return { keyA: k, keyB: k };
+    }
+    if(sector === 4) return { keyA: deriveS4A(u), keyB: S4B };
+    return null;
+  }
+
   /* 安卓 App：写卡走 USB 外接读卡器桥（手机 NFC 只读） */
   function writeCardAndroidUsb(){
     if(!editBytes) return wmsg("请先载入 dump", "err");
@@ -171,7 +189,7 @@
         const probe = await ensureCard();
         const cardUidTxt = Array.from(probe.uid || []).map(b => b.toString(16).toUpperCase().padStart(2,"0")).join(" ");
         if(cardUidTxt && cardUidTxt !== uidTxt){
-          wlog("提示 · 卡 UID " + cardUidTxt + " 与 dump 不一致；先按 dump UID 推导密钥，失败后再试空白卡 FF", "warn");
+          wlog("提示 · 卡 UID " + cardUidTxt + " 与 dump 不一致；先按 dump UID 推导密钥，失败后再读卡UID推导（8 9扇区就不推），再试空白卡 FF", "warn");
         }
       }catch(e){ wlog("提示 · 未读到卡片，请把卡放到读卡器上", "warn"); }
       const hasW1 = dumpHasWater1(dump);
@@ -248,7 +266,8 @@
       let ok = 0, fail = 0;
 
       for(const job of jobs){
-        const keyB = job.keyB;
+        let keyA = job.keyA;
+        let keyB = job.keyB;
         const base = job.s * 4;
 
         async function tryDataWith(key, modeLabel){
@@ -275,9 +294,36 @@
         let attempt = await tryDataWith(keyB, "KeyB");
         let modeTxt = "KeyB";
         let usedBlankFF = false;
+        let usedCardUid = false;
+        let triedCardUid = false;
         if(!attempt.auth){
-          attempt = await tryDataWith(job.keyA, "KeyA");
+          attempt = await tryDataWith(keyA, "KeyA");
           modeTxt = "KeyA";
+        }
+        if(!attempt.auth && job.s >= 1 && job.s <= 4){
+          // 卡 UID 与 dump 不一致时：dump UID 推导失败后，再按当前卡 UID 推导 S1–4 密钥；
+          // S8/S9 的密钥与 UID 无关，不按 UID 推导
+          let cardUid = null;
+          try{ cardUid = Array.from((await ensureCard()).uid || []); }catch(e){}
+          if(cardUid && cardUid.length >= 4 && !sameUid4(cardUid, uid)){
+            const fk = cardUidKeys(job.s, cardUid);
+            if(fk){
+              triedCardUid = true;
+              const cuTxt = cardUid.slice(0,4).map(b => b.toString(16).toUpperCase().padStart(2,"0")).join(" ");
+              wlog("S" + job.s + " · 按 dump UID 推导的密钥认证失败，改用卡 UID " + cuTxt + " 推导密钥重试", "warn");
+              attempt = await tryDataWith(fk.keyB, "KeyB");
+              modeTxt = "KeyB";
+              if(!attempt.auth){
+                attempt = await tryDataWith(fk.keyA, "KeyA");
+                modeTxt = "KeyA";
+              }
+              if(attempt.auth){
+                keyA = fk.keyA;
+                keyB = fk.keyB;
+                usedCardUid = true;
+              }
+            }
+          }
         }
         if(!attempt.auth){
           // 空白 CUID：S1–4 出厂密钥是 FF，而不是按目标 UID 推导；
@@ -289,11 +335,15 @@
           if(usedBlankFF) wlog("S" + job.s + " · 主密钥认证失败，改用空白卡默认 FF", "warn");
         }
         if(!attempt.auth){
-          wlog("S" + job.s + " · 跳过：KeyB / KeyA / FF 认证失败", "err");
+          const tries = ["KeyB", "KeyA"];
+          if(triedCardUid) tries.push("卡 UID 推导");
+          tries.push("FF");
+          wlog("S" + job.s + " · 跳过：" + tries.join(" / ") + " 认证失败", "err");
           fail++;
           continue;
         }
-        wlog("S" + job.s + " · 认证 " + modeTxt + " 通过" + (usedBlankFF ? "（空白卡 FF）" : ""), "ok");
+        const srcTxt = usedBlankFF ? "（空白卡 FF）" : usedCardUid ? "（卡 UID 推导）" : "";
+        wlog("S" + job.s + " · 认证 " + modeTxt + " 通过" + srcTxt, "ok");
 
         let results = attempt.results;
         let bad = results.filter(r => !r.ok);
@@ -301,7 +351,7 @@
         // KeyB 认证成功但写不进去：个别访问位只允许 KeyA 写，回退重试
         if(bad.length && modeTxt === "KeyB"){
           wlog("S" + job.s + " · 提示：KeyB 写入被拒，改用 KeyA 重试", "warn");
-          const second = await tryDataWith(job.keyA, "KeyA");
+          const second = await tryDataWith(keyA, "KeyA");
           if(second.auth){
             results = second.results;
             bad = results.filter(r => !r.ok);
@@ -327,7 +377,7 @@
           const stTxt = s => s >= 0 ? "0x" + s.toString(16).toUpperCase() : "异常";
           const kFF = [0xFF,0xFF,0xFF,0xFF,0xFF,0xFF];
           const candidates = [
-            { key: job.keyA, keyB: false, label: "KeyA" },
+            { key: keyA, keyB: false, label: "KeyA" },
             { key: keyB, keyB: true, label: "KeyB" },
             { key: kFF, keyB: false, label: "空白卡 FF" }
           ];

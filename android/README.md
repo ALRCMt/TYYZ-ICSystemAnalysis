@@ -39,6 +39,7 @@ gradle assembleDebug
 - 姓名最多 3 个汉字（S1 块 4 字节 5–10，GBK 6 字节）；超长保存会报错，不截断写入。
 - S4 / S8 / S9 尾块用 **KeyB** 写（KeyA 被拒会自动重试 KeyB）；S1–3 / S0 尾块用 KeyA。
 - 空白 CUID（全 FF、S8/S9 密钥已知）可整卡写：S0 UID 最后写，写完断电重放。非 FF 密钥的 CUID 需当前密钥；S0 目前只试 FF；普通卡 UID 不可写。
+- 卡 UID 与 dump 不一致时：S1–4 先按 dump UID 推导密钥，失败后按当前卡 UID 推导（S8/S9 不推），最后回退空白卡 FF。
 - 外接读卡器目前只走 USB OTG 串口，不含蓝牙；多个串口设备默认选第一个。
 - 编辑页「载入 dump」使用系统文件选择器（WebChromeClient 已实现）；文件管理器里长按 `.dump` 可选「用 Lemont 打开」（ACTION_VIEW，视文件管理器是否暴露扩展名）。
 - USB 读/写实机仍需测试；网页 App 模式流程已用模拟桥验证。

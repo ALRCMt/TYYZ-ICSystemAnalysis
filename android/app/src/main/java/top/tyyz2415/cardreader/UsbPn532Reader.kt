@@ -351,7 +351,7 @@ class UsbPn532Reader(
                 if (probe != null) {
                     val cardUidTxt = hexSpaced(probe.uid)
                     if (cardUidTxt != uidTxt) {
-                        log("提示 · 卡 UID $cardUidTxt 与 dump 不一致；先按 dump UID 推导密钥，失败后再试空白卡 FF", "warn")
+                        log("提示 · 卡 UID $cardUidTxt 与 dump 不一致；先按 dump UID 推导密钥，失败后再读卡UID推导（8 9扇区就不推），再试空白卡 FF", "warn")
                     }
                 } else {
                     log("提示 · 未读到卡片，请把卡放到读卡器上", "warn")
@@ -430,15 +430,45 @@ class UsbPn532Reader(
             var fail = 0
             for (job in jobs) {
                 val base = job.s * 4
+                var keyA = job.keyA
+                var keyB = job.keyB
                 log("S${job.s} · 寻卡成功，认证中（${job.from}）")
                 var card = ensureCard(pn)
                 var tg = card.tg
                 var mode = "KeyB"
                 var usedBlankFF = false
-                var authed = authKey(pn, tg, base, job.keyB, card.uid, true)
+                var usedCardUid = false
+                var triedCardUid = false
+                var authed = authKey(pn, tg, base, keyB, card.uid, true)
                 if (!authed) {
                     mode = "KeyA"
-                    authed = authKey(pn, tg, base, job.keyA, card.uid, false)
+                    authed = authKey(pn, tg, base, keyA, card.uid, false)
+                }
+                if (!authed && job.s in 1..4) {
+                    // 卡 UID 与 dump 不一致时：dump UID 推导失败后，再按当前卡 UID 推导 S1–4 密钥；
+                    // S8/S9 的密钥与 UID 无关，不按 UID 推导
+                    try {
+                        card = ensureCard(pn)
+                        tg = card.tg
+                        if (card.uid.size >= 4 && !sameUid4(card.uid, uid)) {
+                            val fk = cardUidKeys(job.s, card.uid)
+                            if (fk != null) {
+                                triedCardUid = true
+                                val cuTxt = hexSpaced(card.uid.copyOfRange(0, 4))
+                                log("S${job.s} · 按 dump UID 推导的密钥认证失败，改用卡 UID $cuTxt 推导密钥重试", "warn")
+                                keyA = fk.first
+                                keyB = fk.second
+                                mode = "KeyB"
+                                authed = authKey(pn, tg, base, keyB, card.uid, true)
+                                if (!authed) {
+                                    mode = "KeyA"
+                                    authed = authKey(pn, tg, base, keyA, card.uid, false)
+                                }
+                                usedCardUid = authed
+                            }
+                        }
+                    } catch (_: Exception) {
+                    }
                 }
                 if (!authed) {
                     // 空白 CUID：S1–4 出厂密钥是 FF；先按空白密钥写入，尾块再改成 dump 里的密钥
@@ -448,18 +478,22 @@ class UsbPn532Reader(
                     if (usedBlankFF) log("S${job.s} · 主密钥认证失败，改用空白卡默认 FF", "warn")
                 }
                 if (!authed) {
-                    log("S${job.s} · 跳过：KeyB / KeyA / FF 认证失败", "err")
+                    val tries = mutableListOf("KeyB", "KeyA")
+                    if (triedCardUid) tries.add("卡 UID 推导")
+                    tries.add("FF")
+                    log("S${job.s} · 跳过：" + tries.joinToString(" / ") + " 认证失败", "err")
                     fail++
                     continue
                 }
-                log("S${job.s} · 认证 $mode 通过" + (if (usedBlankFF) "（空白卡 FF）" else ""), "ok")
+                val srcTxt = if (usedBlankFF) "（空白卡 FF）" else if (usedCardUid) "（卡 UID 推导）" else ""
+                log("S${job.s} · 认证 $mode 通过$srcTxt", "ok")
 
                 var results = writeDataBlocks(pn, tg, base, dump)
                 if (results.any { !it.ok } && mode == "KeyB") {
                     log("S${job.s} · 提示：KeyB 写入被拒，改用 KeyA 重试", "warn")
                     card = ensureCard(pn)
                     tg = card.tg
-                    if (authKey(pn, tg, base, job.keyA, card.uid, false)) {
+                    if (authKey(pn, tg, base, keyA, card.uid, false)) {
                         mode = "KeyA"
                         log("S${job.s} · 认证 KeyA 通过", "ok")
                         results = writeDataBlocks(pn, tg, base, dump)
@@ -482,8 +516,8 @@ class UsbPn532Reader(
                     // 空白 CUID 尾块密钥仍是 FF，再回退 FF KeyA。
                     val trailerData = dump.copyOfRange((base + 3) * 16, (base + 3) * 16 + 16)
                     val candidates = listOf(
-                        Triple(job.keyA, false, "KeyA"),
-                        Triple(job.keyB, true, "KeyB"),
+                        Triple(keyA, false, "KeyA"),
+                        Triple(keyB, true, "KeyB"),
                         Triple(kFF, false, "空白卡 FF")
                     )
                     var trailerDone = false
@@ -564,6 +598,26 @@ class UsbPn532Reader(
 
     private fun ensureCard(pn: Pn532Serial): FoundCard =
         pollCard(pn) ?: throw IOException("未找到卡片：请把卡放到外接读卡器上")
+
+    private fun sameUid4(a: ByteArray, b: ByteArray): Boolean {
+        if (a.size < 4 || b.size < 4) return false
+        for (i in 0 until 4) if (a[i] != b[i]) return false
+        return true
+    }
+
+    /** UID 不一致时的二级密钥：仅 S1–4 可按当前卡 UID 推导；S8/S9 密钥与 UID 无关，不推 */
+    private fun cardUidKeys(sector: Int, cardUid: ByteArray): Pair<ByteArray, ByteArray>? {
+        if (cardUid.size < 4) return null
+        val u = cardUid.copyOfRange(0, 4)
+        return when (sector) {
+            in 1..3 -> {
+                val k = Keys.deriveS123(u)
+                Pair(k, k)
+            }
+            4 -> Pair(Keys.deriveS4A(u), Keys.S4B)
+            else -> null
+        }
+    }
 
     private fun authKey(
         pn: Pn532Serial, tg: Int, block: Int, key: ByteArray, uid: ByteArray, keyB: Boolean
